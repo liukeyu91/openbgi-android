@@ -6,6 +6,7 @@
 #include "../../../os/android/android_internal.h"
 
 #include <stdlib.h>
+#include <stdio.h>
 #include <string.h>
 
 typedef struct {
@@ -193,10 +194,15 @@ __attribute__((visibility("default"))) int OsAndroid_RunUpstream(AndroidHost_t* 
 {
     AndroidGameSettings_t settings;
     OsAndroid_ReadGameSettings(&settings);
+    uint32_t version=OpenBGI_ApiVersion();
+    char coreName[32], log[48];
+    snprintf(coreName,sizeof coreName,"OpenBGI %u.%u",
+        (unsigned)(version>>16),(unsigned)(version&0xffff));
     char args[96];
     const char* error=AndroidHostGameOptions(&settings,args,sizeof args);
-    if(error) { OsAndroid_Log(error); OS_MessageBox(error,"OpenBGI 1.0",0); return 1; }
-    OsAndroid_Log("Engine: OpenBGI upstream 1.0");
+    if(error) { OsAndroid_Log(error); OS_MessageBox(error,coreName,0); return 1; }
+    snprintf(log,sizeof log,"Engine: %s",coreName);
+    OsAndroid_Log(log);
     OsAndroid_Log(args);
 
     OpenBGI_Host_t api=AndroidHostConfig();

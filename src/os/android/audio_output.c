@@ -9,6 +9,29 @@
 
 void OsAndroid_Log(const char* text);
 
+static int64_t NowNs(void)
+{
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC,&now);
+    return (int64_t)now.tv_sec*1000000000+now.tv_nsec;
+}
+
+static void ReportXruns(AndroidAudioOutput_t* out,int64_t now,int final)
+{
+    if(!out->xrunReportAt || (!final && now<out->xrunReportAt))return;
+    out->xrunReportAt=now+INT64_C(5000000000);
+    int count=AAudioStream_getXRunCount(out->stream);
+    char log[160];
+    if(count<0)
+        snprintf(log,sizeof log,"AAudio xruns: at_ms=%lld unavailable=%d final=%d",(long long)(now/1000000),count,final);
+    else{
+        int delta=count>=out->xrunReported?count-out->xrunReported:count;
+        snprintf(log,sizeof log,"AAudio xruns: at_ms=%lld total=%d delta=%d final=%d",(long long)(now/1000000),count,delta,final);
+        out->xrunReported=count;
+    }
+    OsAndroid_Log(log);
+}
+
 static void Failure(const char* operation,aaudio_result_t result)
 {
     char text[256];
@@ -18,7 +41,10 @@ static void Failure(const char* operation,aaudio_result_t result)
 
 void AndroidAudio_Close(AndroidAudioOutput_t* out)
 {
-    if(out->stream)AAudioStream_close(out->stream);
+    if(out->stream){
+        if(out->xrunReportAt)ReportXruns(out,NowNs(),1);
+        AAudioStream_close(out->stream);
+    }
     free(out->pcm);free(out->converted);
     memset(out,0,sizeof *out);
 }
@@ -66,6 +92,7 @@ int AndroidAudio_Open(AndroidAudioOutput_t* out,int sourceRate,int period,int ve
         }
         result=AAudioStream_requestStart(stream);
         if(result!=AAUDIO_OK){if(verbose)Failure("start",result);AndroidAudio_Close(out);continue;}
+        out->xrunReportAt=NowNs()+INT64_C(5000000000);
         {char text[192];snprintf(text,sizeof text,"AAudio output started: mixer=%d Hz stereo I16 -> device=%d Hz channels=%d format=%s%s",sourceRate,out->rate,out->channels,out->format==AAUDIO_FORMAT_PCM_FLOAT?"float":"I16",sourceRate!=out->rate?" (resampling)":"");OsAndroid_Log(text);}
         return 1;
     }
@@ -99,13 +126,6 @@ static int Resample(AndroidAudioOutput_t* out,const int16_t* input,int frames)
     return n;
 }
 
-static int64_t NowNs(void)
-{
-    struct timespec now;
-    clock_gettime(CLOCK_MONOTONIC,&now);
-    return (int64_t)now.tv_sec*1000000000+now.tv_nsec;
-}
-
 int AndroidAudio_Write(AndroidAudioOutput_t* out,const int16_t* stereo,int frames)
 {
     int n,done=0,i,c,bytes;
@@ -137,5 +157,6 @@ int AndroidAudio_Write(AndroidAudioOutput_t* out,const int16_t* stereo,int frame
         if(written>n-done){OsAndroid_Log("AAudio returned an invalid write count");return 0;}
         done+=written;
     }
+    if(deadline>=out->xrunReportAt)ReportXruns(out,NowNs(),0);
     return 1;
 }

@@ -10,6 +10,8 @@ typedef struct MockAudio {
     int rejectRate, rejectI16, failStart, writeError, zeroWrite, partial, writeFailures;
     int opens, builders, streams, logs;
     int capturedFrames;
+    int xruns;
+    char xrunLog[160];
     long writePauseNs;
     int16_t captured[800000];
 } MockAudio_t;

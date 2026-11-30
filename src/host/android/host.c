@@ -5,6 +5,21 @@
 #include "../../os/android/clock.h"
 #include "../../os/posix/posix_internal.h"
 
+#if OPENBGI_API_MINOR >= 1
+extern const OpenBGI_Threads_t AndroidHostThreads;
+
+static int CpuCount(void* user)
+{
+    (void)user;
+    return OS_CpuCount();
+}
+
+static const OpenBGI_Machine_t machine = {
+    .size = sizeof machine,
+    .cpuCount = CpuCount,
+};
+#endif
+
 /* The host callback distinguishes UTF-8 from legacy text. GBK and CP950
  * are pinned by the launch option for this Android engine process. */
 static int gLegacyTextEncoding=OS_TEXT_SJIS;
@@ -48,6 +63,9 @@ OpenBGI_Host_t AndroidHostConfig(void)
     return (OpenBGI_Host_t){.size = sizeof(OpenBGI_Host_t), .api = OPENBGI_API_VERSION,
         .ticksMs = Ticks, .perfNs = PerfNs, .localTime = LocalTime,
         .files = &AndroidHostFiles, .fontRenderer = &AndroidHostFonts,
+#if OPENBGI_API_MINOR >= 1
+        .machine = &machine, .threads = &AndroidHostThreads,
+#endif
         .textEncoding = AndroidHostTextEncoding};
 }
 

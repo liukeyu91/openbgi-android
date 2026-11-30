@@ -32,7 +32,7 @@ docker run --rm -v "$PWD:/src:ro" -v "$PWD/../deps:/deps" openbgi-build sh tools
 docker run --rm -v "$PWD:/src:ro" -v "$PWD/../deps:/deps:ro" -v "$PWD/../reproduction:/reproduction" openbgi-build python3 tools/ci/reproduce.py /reproduction /deps
 ```
 
-重建程序在两个不同长度的路径中构建同一提交及其 OpenBGI 1.0 核心。源提交时间作为 `SOURCE_DATE_EPOCH`，编译器映射源码绝对路径，ZIP 条目顺序、权限和时间戳统一。两次生成的原生库、DEX 和全功能包、SAF 包及 UI Preview 的**未签名 APK** 必须逐字节相同，结果写入 `reproducibility.json`。比较失败即 CI 失败。该检查使用固定 Linux/amd64 工具链。
+重建程序在两个不同长度的路径中构建同一提交及其 OpenBGI 1.1 核心。源提交时间作为 `SOURCE_DATE_EPOCH`，编译器映射源码绝对路径，ZIP 条目顺序、权限和时间戳统一。两次生成的原生库、DEX 和全功能包、SAF 包及 UI Preview 的**未签名 APK** 必须逐字节相同，结果写入 `reproducibility.json`。比较失败即 CI 失败。该检查使用固定 Linux/amd64 工具链。
 
 CI 产物明确命名 `openbgi-unsigned.apk`，不能直接用于覆盖安装正式包。正式发布要在保管密钥的环境运行签名打包并再次校验证书。没有在公共 CI 自动签发正式 APK。
 

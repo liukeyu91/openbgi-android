@@ -168,7 +168,9 @@
     <string name="encoding_unset">"Choose a text encoding in Game settings."</string>
     <string name="engine_start_error">"The engine failed to start. Export logs from About for details."</string>
     <string name="core_android">"OpenBGI Android"</string>
-    <string name="core_upstream">"OpenBGI 1.0"</string>
+    <string name="core_upstream" translatable="false">"OpenBGI %1$s"</string>
+    <string name="virtual_mouse">"Virtual mouse"</string>
+    <string name="virtual_mouse_gestures">"Swipe to move · Tap to click · Two fingers to right-click or scroll"</string>
     <string name="resume_game">"Resume game"</string>
     <string name="stop_skip">"Stop fast-forward"</string>
     <string name="skip">"Fast-forward"</string>

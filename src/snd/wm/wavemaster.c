@@ -33,6 +33,7 @@ WmRecord_t gSe[WM_SE_SLOTS];
 Voice_t gBgmVoices[WM_BGM_CHANNELS];
 Voice_t gSeVoices[WM_SE_SLOTS];
 uint32_t gWmFlags;          // bit 0 initialised, bit 1 timer running
+uint32_t gWmGeneration;     // changes when records are reset for a new session
 uint32_t gWmNextTick;       // when the 20 ms timer is next due (ms)
 static char gWmVersion[32]; // the buffer Wm_Version formats into
 
@@ -73,6 +74,7 @@ int Wm_Init(void)
 	else
 	{
 		gWmFlags = 0;
+		++gWmGeneration;
 		for(i = 0; i < WM_BGM_CHANNELS; i++)
 		{
 			Record_Reset(&gBgm[i]);

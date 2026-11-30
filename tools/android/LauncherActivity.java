@@ -546,7 +546,8 @@ public final class LauncherActivity extends Activity {
     private void launchGame(File dir) {
         if(BuildFeatures.DUAL_CORE) {
             AlertDialog dialog=new AlertDialog.Builder(this).setTitle(getString(R.string.play_game))
-                .setItems(new String[]{getString(R.string.core_android),getString(R.string.core_upstream)},
+                .setItems(new String[]{getString(R.string.core_android),
+                    getString(R.string.core_upstream,BuildFeatures.UPSTREAM_CORE_VERSION)},
                     (d,which)->launchGame(dir,which==1)).create();
             dialog.show();Ui.style(dialog);return;
         }

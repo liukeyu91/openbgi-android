@@ -179,8 +179,13 @@ int DriveReady(const char* path);                                               
  * objects ("90 10", "A0 20", "90 F4"): a file job writes 0 while pending,
  * then the loaded size or -1; a sound job writes -1 while pending, then 0
  * or an 0x8xxxxxxx error */
-void Loader_QueueFile(uint32_t* status, void* buf, const char* arc, const char* name);
+void Loader_QueueFile(uint32_t* status, uint8_t** buf, const char* arc, const char* name);
 void Loader_QueueSe(uint32_t* status, int slot, const void* desc, int fadeInMs, double gain, double rate);
+typedef struct SeLoadJob SeLoadJob_t;
+/* The caller keeps data alive. Start returns NULL while another job is active. */
+SeLoadJob_t* Loader_StartSe(int slot, const void* data, uint32_t size, int fadeInMs, double gain, double rate);
+int Loader_PollSe(SeLoadJob_t** pending, uint32_t* status); // commits and releases a completed job
+void Loader_DestroySe(SeLoadJob_t* job);
 void Loader_Start(void);
 void Loader_Stop(void);
 int Loader_IsRunning(void);
@@ -196,6 +201,8 @@ void Loader_DestroyBitmap(BitmapJob_t* job);
  * CompressedBG.  Returns the size in buf.  Prompts for the disc while the
  * file is missing; throws when the user gives up (or without a disc). */
 uint32_t LoadFile(void* buf, const char* arc, const char* name);
+/* Like LoadFile, with the loader allocating and transferring the result. */
+uint32_t LoadFileAlloc(uint8_t** buf, const char* arc, const char* name);
 int LoadFile_OpenView(FileView_t* view, const char* arc, const char* name);
 int LoadFile_OpenArchiveView(FileView_t* view, const char* arc, const char* name);
 /* "80 31" up to 1.69 build 444, "81 30" of 1.529 on: part of a file as

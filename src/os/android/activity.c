@@ -105,6 +105,7 @@ static void* RunEngine(void* context)
             if(host->run) code=host->run(host);
             else {
                 char options[128];
+                OsAndroid_Log("Engine: OpenBGI Android");
                 OsAndroid_EngineOptions(options, sizeof options);
                 code=Engine_Main(options);
                 OsAndroid_ReportVm(1);

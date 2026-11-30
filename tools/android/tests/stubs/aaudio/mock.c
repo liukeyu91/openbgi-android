@@ -2,6 +2,7 @@
 #include "AAudio.h"
 #include "mock.h"
 #include <assert.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -19,7 +20,13 @@ void MockAudioReset(void)
     mockAudio.format = AAUDIO_FORMAT_PCM_I16;
 }
 
-void OsAndroid_Log(const char* text) { assert(text && *text); ++mockAudio.logs; }
+void OsAndroid_Log(const char* text)
+{
+    assert(text && *text);
+    ++mockAudio.logs;
+    if(strncmp(text,"AAudio xruns:",13)==0)
+        snprintf(mockAudio.xrunLog,sizeof mockAudio.xrunLog,"%s",text);
+}
 const char* AAudio_convertResultToText(aaudio_result_t code) { (void)code; return "mock device result"; }
 aaudio_result_t AAudio_createStreamBuilder(AAudioStreamBuilder** b) { *b = calloc(1, sizeof **b); ++mockAudio.builders; return 0; }
 aaudio_result_t AAudioStreamBuilder_delete(AAudioStreamBuilder* b) { free(b); --mockAudio.builders; return 0; }
@@ -43,6 +50,7 @@ int32_t AAudioStream_getChannelCount(AAudioStream* stream) { return stream->chan
 aaudio_format_t AAudioStream_getFormat(AAudioStream* stream) { return stream->format; }
 int64_t AAudioStream_getFramesWritten(AAudioStream* stream) { return stream->written; }
 int64_t AAudioStream_getFramesRead(AAudioStream* stream) { return stream->written; }
+int32_t AAudioStream_getXRunCount(AAudioStream* stream) { (void)stream; return mockAudio.xruns; }
 aaudio_result_t AAudioStream_requestStart(AAudioStream* stream)
 {
     (void)stream;

@@ -9,6 +9,8 @@ typedef struct AndroidAudioOutput {
     int sourceRate, rate, channels, capacity;
     aaudio_format_t format;
     uint64_t phase;
+    int64_t xrunReportAt;
+    int xrunReported;
     int havePrevious;
     int16_t previous[2];
     int16_t* pcm;

@@ -47,22 +47,16 @@ int BmpOp_LoadFile(int slot, const char* arc, const char* name)
 	int cached = Loader_CacheLookup(NULL, &capacity, arc, name);
 	int r;
 
-	/* Synchronous loads (skip/configuration windows) need the same sizing
-	 * as WaitLoader_Ctor. Full HD backgrounds can decode beyond 32 MiB;
-	 * cache hits must also be sized before copying their decoded bytes. */
-	if(!cached)
-		capacity = GetLoadFileSize(arc, name);
-	if(gEngine->gen < GEN_1_69_472 && capacity < LOAD_BUFFER)
-		capacity = LOAD_BUFFER;
-	if(capacity < 16)
-		capacity = 16;
-	buf = (uint8_t*)BGI_Alloc((size_t)capacity + 0x30);
-	memset(buf + capacity, 0, 0x30);
 	if(cached)
+	{
+		capacity = BGI_MAX(capacity, 16u);
+		buf = (uint8_t*)BGI_Alloc((size_t)capacity + 0x30);
+		memset(buf + capacity, 0, 0x30);
 		Loader_CacheLookup(buf, &size, arc, name);
+	}
 	else
 	{
-		size = LoadFile(buf, arc, name);
+		size = LoadFileAlloc(&buf, arc, name);
 		Loader_CacheAdd(arc, name, buf, size);
 	}
 	if(size == 0)

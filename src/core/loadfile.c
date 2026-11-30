@@ -63,7 +63,14 @@ int Arc_Exists(const char* arcPath, const char* name)
 	return ArcMgr_Exists(gArcMgr, arcPath, name);
 }
 
-static uint32_t LoadFileDecoded(void* buf, const char* arc, const char* name);
+typedef struct DecodedRead
+{
+	void* dst;
+	uint8_t** owned; // whole-file caller takes ownership of the result
+	uint32_t off, size;
+} DecodedRead_t;
+
+static uint32_t LoadFileDecoded(const DecodedRead_t* read, const char* arc, const char* name);
 static uint32_t GetFileSizeDecoded(const char* arc, const char* name);
 
 int LoadFile_OpenView(FileView_t* view, const char* arc, const char* name)
@@ -98,7 +105,7 @@ uint32_t LoadFile(void* buf, const char* arc, const char* name)
 	uint32_t* hdr = (uint32_t*)buf;
 
 	if(gEngine->gen >= GEN_1_69_472)
-		return LoadFileDecoded(buf, arc, name);
+		return LoadFileDecoded(&(DecodedRead_t){.dst = buf}, arc, name);
 	hdr[0] = hdr[1] = hdr[2] = hdr[3] = 0; // so that the magic tests fail on an empty read
 	n = ReadWholeFile(buf, gBaseDir, name);
 	if(!arc)
@@ -212,6 +219,17 @@ static uint8_t* RawAlloc(uint32_t n)
 	return raw;
 }
 
+uint32_t LoadFileAlloc(uint8_t** buf, const char* arc, const char* name)
+{
+	uint32_t capacity;
+	*buf = NULL;
+	if(gEngine->gen >= GEN_1_69_472)
+		return LoadFileDecoded(&(DecodedRead_t){.owned = buf}, arc, name);
+	capacity = GetLoadFileSize(arc, name);
+	*buf = RawAlloc(BGI_MAX(capacity, 0x2000000u));
+	return LoadFile(*buf, arc, name);
+}
+
 /* A range of the decoded form of `src` (srcSize bytes as stored) into
  * dst, its size into *out (when not NULL); off = size = 0 asks for
  * everything, dst NULL for the size only.  A whole CompressedBG is decoded
@@ -221,18 +239,19 @@ static uint8_t* RawAlloc(uint32_t n)
  * 0 ok, 2 the range reaches past the end, 3 a zero or too large size, 5
  * the data does not decode, 6 a DSC stream that decodes to more than the
  * limit. */
-static int DecodeRange(void* dst, const uint8_t* src, uint32_t srcSize, uint32_t off, uint32_t size, uint32_t* out)
+static int DecodeRange(const DecodedRead_t* read, uint8_t* src, uint32_t srcSize, uint32_t* out)
 {
 	uint8_t* tmp = NULL;
-	const uint8_t* data = src;
+	uint8_t* data = src;
 	uint32_t total = srcSize;
+	uint32_t off = read->off, size = read->size;
 	int direct = 0, r;
 	if(BGI_IsDsc(src))
 	{
 		total = BGI_DscOutSize(src);
 		if(total > DecodedLimit())
 			return 6;
-		tmp = (uint8_t*)BGI_Alloc(total);
+		tmp = read->owned ? RawAlloc(total) : (uint8_t*)BGI_Alloc(total);
 		if(BGI_DscDecode(src, tmp) != total)
 		{
 			BGI_Free(tmp);
@@ -246,8 +265,8 @@ static int DecodeRange(void* dst, const uint8_t* src, uint32_t srcSize, uint32_t
 		uint32_t bpp = h->bpp & 0xffffu;
 		uint8_t* to;
 		total = 0x10u + (uint32_t)h->width * h->height * (bpp == 24 ? 4 : bpp >> 3);
-		direct = dst && off == 0 && size == 0;
-		to = direct ? (uint8_t*)dst : (tmp = (uint8_t*)BGI_Calloc(total));
+		direct = read->dst && off == 0 && size == 0;
+		to = direct ? (uint8_t*)read->dst : (tmp = BGI_Calloc((size_t)total + (read->owned ? 0x30u : 0)));
 		if(BGI_CbgDecodeCached(src, srcSize, to) != 0)
 		{
 			BGI_Free(tmp);
@@ -263,8 +282,13 @@ static int DecodeRange(void* dst, const uint8_t* src, uint32_t srcSize, uint32_t
 		r = 2;
 	else
 	{
-		if(dst && !direct)
-			memcpy(dst, data + off, size);
+		if(read->owned)
+		{
+			*read->owned = data;
+			tmp = NULL;
+		}
+		else if(read->dst && !direct)
+			memcpy(read->dst, data + off, size);
 		if(out)
 			*out = size;
 		r = 0;
@@ -273,10 +297,16 @@ static int DecodeRange(void* dst, const uint8_t* src, uint32_t srcSize, uint32_t
 	return r;
 }
 
+static void ReleaseStored(const DecodedRead_t* read, uint8_t* raw)
+{
+	if(!read->owned || *read->owned != raw)
+		BGI_Free(raw);
+}
+
 /* one loose file, read whole and decoded for the range; 1 when it cannot
  * be opened, 5 when it cannot be read whole, 6 when it is larger than
  * the limit as stored, else the codes of DecodeRange */
-static int LoadLooseDecoded(void* buf, const char* path, uint32_t off, uint32_t size, uint32_t* out)
+static int LoadLooseDecoded(const DecodedRead_t* read, const char* path, uint32_t* out)
 {
 	File_t f;
 	uint32_t total;
@@ -297,8 +327,8 @@ static int LoadLooseDecoded(void* buf, const char* path, uint32_t off, uint32_t 
 		if(File_Read(&f, raw, total) != total)
 			r = 5;
 		else
-			r = DecodeRange(buf, raw, total, off, size, out);
-		BGI_Free(raw);
+			r = DecodeRange(read, raw, total, out);
+		ReleaseStored(read, raw);
 	}
 	File_Close(&f);
 	File_Dtor(&f);
@@ -306,31 +336,31 @@ static int LoadLooseDecoded(void* buf, const char* path, uint32_t off, uint32_t 
 }
 
 // the loose file of a directory, resolved as ReadFileEx does (absolute name, dir + name, the search list)
-static int LoadDirDecoded(void* buf, const char* dir, const char* name, uint32_t off, uint32_t size, uint32_t* out)
+static int LoadDirDecoded(const DecodedRead_t* read, const char* dir, const char* name, uint32_t* out)
 {
 	char path[0x104];
 	int r;
 	if(name[0] == '\\' || name[1] == ':')
-		return LoadLooseDecoded(buf, name, off, size, out);
+		return LoadLooseDecoded(read, name, out);
 	sprintf(path, "%s%s", dir, name);
-	r = LoadLooseDecoded(buf, path, off, size, out);
+	r = LoadLooseDecoded(read, path, out);
 	if(gFileSearchOn)
 	{
 		SearchNode_t* n;
 		for(n = gSearchList; n && r == 1; n = n->next)
 		{
 			sprintf(path, "%s%s\\%s", dir, n->name, name);
-			r = LoadLooseDecoded(buf, path, off, size, out);
+			r = LoadLooseDecoded(read, path, out);
 		}
 	}
 	return r;
 }
 
 // the decoded size of the loose file of a directory read into buf (NULL: the size only); 0 when it is missing or does not load
-static uint32_t LoadDirWhole(void* buf, const char* dir, const char* name)
+static uint32_t LoadDirWhole(const DecodedRead_t* read, const char* dir, const char* name)
 {
 	uint32_t n = 0;
-	return LoadDirDecoded(buf, dir, name, 0, 0, &n) == 0 ? n : 0;
+	return LoadDirDecoded(read, dir, name, &n) == 0 ? n : 0;
 }
 
 /* An archive entry, read whole and decoded for the range (dst NULL: the
@@ -338,7 +368,7 @@ static uint32_t LoadDirWhole(void* buf, const char* dir, const char* name)
  * archive cannot be opened, the original does not tell the two apart
  * here -, ARC_ERR_RANGE, ARC_ERR_OFFSET, LOAD_ERR_DECODE or
  * LOAD_ERR_TOO_LARGE. */
-static uint32_t ArcReadDecoded(void* dst, const char* path, const char* name, uint32_t off, uint32_t size)
+static uint32_t ArcReadDecoded(const DecodedRead_t* read, const char* path, const char* name)
 {
 	static const uint32_t kCodes[7] = {0, 0, ARC_ERR_RANGE, ARC_ERR_OFFSET, 0, LOAD_ERR_DECODE, LOAD_ERR_TOO_LARGE};
 	uint32_t n, out = 0;
@@ -351,8 +381,8 @@ static uint32_t ArcReadDecoded(void* dst, const char* path, const char* name, ui
 	if(n > DecodedLimit())
 		return LOAD_ERR_TOO_LARGE;
 	raw = RawAlloc(n);
-	r = ArcMgr_Read(gArcMgr, raw, path, name) == n ? DecodeRange(dst, raw, n, off, size, &out) : 5;
-	BGI_Free(raw);
+	r = ArcMgr_Read(gArcMgr, raw, path, name) == n ? DecodeRange(read, raw, n, &out) : 5;
+	ReleaseStored(read, raw);
 	return r == 0 ? out : kCodes[r];
 }
 
@@ -362,17 +392,17 @@ static uint32_t ArcReadDecoded(void* dst, const char* path, const char* name, ui
  * that exceeds the limit, loads as 0 bytes; as a loose file it counts as
  * missing.  (The original also clears the first 16 bytes of buf first,
  * which nothing reads any more; buf may be smaller.) */
-static uint32_t LoadFileDecoded(void* buf, const char* arc, const char* name)
+static uint32_t LoadFileDecoded(const DecodedRead_t* read, const char* arc, const char* name)
 {
 	uint32_t n;
 	char msg[0x200], path[0x104];
 
-	n = LoadDirWhole(buf, gBaseDir, name);
+	n = LoadDirWhole(read, gBaseDir, name);
 	if(!arc)
 	{
 		while(!n)
 		{
-			n = LoadDirWhole(buf, gAltDir, name);
+			n = LoadDirWhole(read, gAltDir, name);
 			if(n)
 				break;
 			sprintf(msg, MSG_FILE_NOT_FOUND, name);
@@ -383,13 +413,13 @@ static uint32_t LoadFileDecoded(void* buf, const char* arc, const char* name)
 	if(n)
 		return n;
 	PathJoin(path, gBaseDir, arc);
-	n = ArcReadDecoded(buf, path, name, 0, 0);
+	n = ArcReadDecoded(read, path, name);
 	while(n == ARC_ERR_OPEN || n == ARC_ERR_NOT_FOUND)
 	{
 		if(DriveReady(gAltDir))
 		{
 			PathJoin(path, gAltDir, arc);
-			n = ArcReadDecoded(buf, path, name, 0, 0);
+			n = ArcReadDecoded(read, path, name);
 		}
 		if(n == ARC_ERR_OPEN || n == ARC_ERR_NOT_FOUND)
 		{
@@ -407,18 +437,19 @@ static uint32_t LoadFileDecoded(void* buf, const char* arc, const char* name)
  * that cannot be opened, which its decoded reader does not report. */
 static uint32_t GetFileSizeDecoded(const char* arc, const char* name)
 {
+	const DecodedRead_t read = {0};
 	uint32_t n;
 	char path[0x104];
-	n = LoadDirWhole(NULL, gBaseDir, name);
+	n = LoadDirWhole(&read, gBaseDir, name);
 	if(!arc)
 	{
 		if(!n)
-			n = LoadDirWhole(NULL, gAltDir, name);
+			n = LoadDirWhole(&read, gAltDir, name);
 	}
 	else if(!n)
 	{
 		PathJoin(path, gBaseDir, arc);
-		n = ArcReadDecoded(NULL, path, name, 0, 0);
+		n = ArcReadDecoded(&read, path, name);
 		if(n >= 0x80000000u)
 			n = 0;
 	}
@@ -432,21 +463,22 @@ static uint32_t GetFileSizeDecoded(const char* arc, const char* name)
  * than the limit as stored. */
 int LoadFileRangeDecoded(void* buf, const char* arc, const char* name, uint32_t off, uint32_t size)
 {
+	const DecodedRead_t read = {.dst = buf, .off = off, .size = size};
 	uint32_t a;
 	int r;
 	char path[0x104];
 
-	r = LoadDirDecoded(buf, gBaseDir, name, off, size, NULL);
+	r = LoadDirDecoded(&read, gBaseDir, name, NULL);
 	if(r != 1)
 		return r;
 	if(!arc)
-		return LoadDirDecoded(buf, gAltDir, name, off, size, NULL);
+		return LoadDirDecoded(&read, gAltDir, name, NULL);
 	PathJoin(path, gBaseDir, arc);
-	a = ArcReadDecoded(buf, path, name, off, size);
+	a = ArcReadDecoded(&read, path, name);
 	if((a == ARC_ERR_OPEN || a == ARC_ERR_NOT_FOUND) && DriveReady(gAltDir))
 	{
 		PathJoin(path, gAltDir, arc);
-		a = ArcReadDecoded(buf, path, name, off, size);
+		a = ArcReadDecoded(&read, path, name);
 	}
 	switch(a) // the reader's codes mapped to those of DecodeRange
 	{

@@ -47,6 +47,7 @@
 #include "bgi/os.h"
 #include "bgi/version.h"
 #include "bgi/sound.h"
+#include "bgi/file.h"
 #include "../src/snd/wm/wm_internal.h"
 
 #include <stdio.h>
@@ -583,6 +584,105 @@ static void TestSeLength(void)
 
 // ---- the library's result codes ----------------------------------------------------
 
+static int gDecoderGate, gMixTicks;
+
+WmStream_t* __real_WmStream_Open(WmSource_t* src, double gain, int wholeFile, int* err);
+WmStream_t* __wrap_WmStream_Open(WmSource_t* src, double gain, int wholeFile, int* err)
+{
+	int armed = 1;
+	if(wholeFile && __atomic_compare_exchange_n(&gDecoderGate, &armed, 2, 0, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED))
+		for(int i = 0; i < 3000 && __atomic_load_n(&gDecoderGate, __ATOMIC_ACQUIRE) == 2; ++i)
+			OS_SleepMs(1);
+	return __real_WmStream_Open(src, gain, wholeFile, err);
+}
+
+static void CountMix(void* user, int32_t* samples, int frames)
+{
+	BGI_UNUSED(user);
+	BGI_UNUSED(samples);
+	BGI_UNUSED(frames);
+	__atomic_add_fetch(&gMixTicks, 1, __ATOMIC_RELAXED);
+}
+
+typedef struct SeLoadTest
+{
+	const void* file;
+	uint32_t result;
+} SeLoadTest_t;
+
+static void LoadTestSound(void* context)
+{
+	SeLoadTest_t* test = context;
+	test->result = Wm_SeLoad(3, test->file, 0, 1.0, 1.25);
+}
+
+static void TestSeReplacement(const void* file, int restart)
+{
+	SeLoadTest_t test = {file, UINT32_MAX};
+	Wm_SetExternalMix(CountMix, NULL);
+	__atomic_store_n(&gDecoderGate, 1, __ATOMIC_RELEASE);
+	OsThread_t* thread = OS_ThreadStart(LoadTestSound, &test, OS_PRIO_NORMAL);
+	CHECK(thread != NULL);
+	for(int i = 0; thread && i < 1000 && __atomic_load_n(&gDecoderGate, __ATOMIC_ACQUIRE) != 2; ++i)
+		OS_SleepMs(1);
+	int paused = __atomic_load_n(&gDecoderGate, __ATOMIC_ACQUIRE) == 2;
+	CHECK(paused);
+	int mixed = __atomic_load_n(&gMixTicks, __ATOMIC_RELAXED);
+	for(int i = 0; paused && i < 1000 && __atomic_load_n(&gMixTicks, __ATOMIC_RELAXED) == mixed; ++i)
+		OS_SleepMs(1);
+	int progressed = __atomic_load_n(&gMixTicks, __ATOMIC_RELAXED) != mixed;
+	CHECK(progressed);
+	if(restart && progressed)
+	{
+		CHECK(Wm_Shutdown() == 0);
+		CHECK(Wm_Init() == 0);
+		CHECK(Wm_StartTimer() == 0);
+	}
+	__atomic_store_n(&gDecoderGate, 0, __ATOMIC_RELEASE);
+	OS_ThreadJoin(thread);
+	Wm_SetExternalMix(NULL, NULL);
+	CHECK(test.result == (restart ? WM_E_NOT_RUNNING : 0));
+	CHECK(Wm_SePlay(3, 0x80, 0x40) == (restart ? WM_E_NOT_LOADED : 0));
+}
+
+static void TestFileSoundJob(const void* file, uint32_t size)
+{
+	uint32_t status = UINT32_MAX;
+	Loader_Start();
+	Sound_ClearTable();
+	__atomic_store_n(&gDecoderGate, 1, __ATOMIC_RELEASE);
+	SeLoadJob_t* job = Loader_StartSe(2, file, size, 0, 1.0, 1.0);
+	CHECK(job != NULL);
+	for(int i = 0; i < 1000 && __atomic_load_n(&gDecoderGate, __ATOMIC_ACQUIRE) != 2; ++i)
+		OS_SleepMs(1);
+	CHECK(__atomic_load_n(&gDecoderGate, __ATOMIC_ACQUIRE) == 2);
+	if(job)
+		CHECK(!Loader_PollSe(&job, &status) && status == UINT32_MAX);
+	SeLoadJob_t* second = Loader_StartSe(4, file, size, 0, 1.0, 1.0);
+	CHECK(second == NULL);
+	CHECK(Wm_SePlay(2, 0x80, 0x40) == WM_E_NOT_LOADED && Se_GetLength(2) == 0);
+	__atomic_store_n(&gDecoderGate, 0, __ATOMIC_RELEASE);
+	Loader_DestroySe(second);
+	for(int i = 0; i < 1000 && job && !Loader_PollSe(&job, &status); ++i)
+		OS_SleepMs(1);
+	CHECK(job == NULL && status == 0 && Se_GetLength(2) > 0);
+	Loader_DestroySe(job);
+	CHECK(Wm_SePlay(2, 0x80, 0x40) == 0);
+	CHECK(Wm_SeUnload(2) == 0);
+	job = Loader_StartSe(4, file, size, 0, 1.0, 1.0);
+	CHECK(job != NULL);
+	Loader_DestroySe(job);
+	CHECK(Wm_SePlay(4, 0x80, 0x40) == WM_E_NOT_LOADED);
+	job = Loader_StartSe(4, file, 12, 0, 1.0, 1.0);
+	CHECK(job != NULL);
+	status = UINT32_MAX;
+	for(int i = 0; i < 1000 && job && !Loader_PollSe(&job, &status); ++i)
+		OS_SleepMs(1);
+	CHECK(job == NULL && status == 0x80000001u);
+	Loader_DestroySe(job);
+	Loader_Stop();
+}
+
 /* The Wave Master entry points with a 500-frame mono PCM file: 0x14
  * before the library and its timer run, 1 for a second Wm_Init, 0x15 for
  * a slot or channel number out of range, 0x13 for an unloaded slot or
@@ -617,6 +717,12 @@ static void TestApi(void)
 	CHECK(Wm_Init() == 1);                   // already
 	CHECK(Wm_SePlay(0, 0x80, 0x40) == 0x14); // the timer is not running yet
 	CHECK(Wm_StartTimer() == 0);
+	CHECK(Wm_SeSetChannelVolume(3, 0x60) == 0);
+	CHECK(Wm_SeLoad(3, file, 0, 1.0, 1.0) == 0);
+	TestSeReplacement(file, 0);
+	CHECK(gSe[3].aux == 0x60);
+	TestSeReplacement(file, 1);
+	TestFileSoundJob(file, 0x40 + N * 2);
 	CHECK(Wm_SePlay(64, 0x80, 0x40) == 0x15); // slots are 0 .. 63
 	CHECK(Wm_SePlay(3, 0x80, 0x40) == 0x13);  // nothing loaded
 	CHECK(Wm_SeLoad(3, file, 0, 1.0, 1.0) == 0);

@@ -128,6 +128,7 @@ int Wm_BgmCheck(int ch);
 extern OsLock_t* gWmLock;
 extern int gAudioRunning;    // OS_AudioStart succeeded: the mixer thread runs
 extern uint32_t gWmFlags;    // bit 0 initialised, bit 1 timer running
+extern uint32_t gWmGeneration; // protected by the library lock
 extern uint32_t gWmNextTick; // when the 20 ms timer is next due (ms)
 
 void Wm_Lock(void); // the library lock (also taken by the mixer thread)

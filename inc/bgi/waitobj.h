@@ -34,6 +34,7 @@ Wait_t* WaitEncode_New(struct Thread* t, void* dst, const void* src, uint32_t si
 Wait_t* WaitEncode2_New(struct Thread* t, void* dst, const void* src, uint32_t w, uint32_t h); // "80 C4": the encoded size (w = frame size, h = frame count)
 // the background loads (src/wait/wait_load.c); errors are raised as script errors
 Wait_t* WaitBmpLoad_New(struct Thread* t, int bmpNo, const char* arc, const char* name); // "90 10"
+Wait_t* WaitBmpPreload_New(struct Thread* t, const char* arc, const char* name); // "92 14", large CBG only
 Wait_t* WaitSeLoad_New(struct Thread* t, int slot, const char* arc, const char* name, int fadeInMs, double gain,
 	double rate); // "A0 20" / "A0 21" / "A0 27"
 Wait_t* WaitSeMem_New(struct Thread* t, int slot, const void* data, int fadeInMs, double gain,

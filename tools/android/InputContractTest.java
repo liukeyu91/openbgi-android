@@ -31,6 +31,35 @@ public final class InputContractTest {
         e.events.clear();t.down(1,100,100,1280,720,true);t.move(150,120);t.secondPointer();t.up(150,120);e.fire();check(e.count("p2:0:")==1 && e.count("p1:1:")==0);
         e.events.clear();t.down(1,100,100,1280,720,true);t.up(100,100);t.down(1,200,200,1280,720,true);e.fire();check(e.count("p1:1:")==1);t.up(200,200);
     }
+    static void virtualMouse(){
+        Events e=new Events();
+        VirtualMouse mouse=new VirtualMouse(e,10,32);
+        Viewport v=new Viewport(2248,1080,1280,720,0);
+        mouse.layout(v,2248,1080);
+        mouse.hover();
+        check(e.events.equals(Arrays.asList("p0:0:1124:540:0")));
+        e.events.clear();
+        mouse.down(60,100);mouse.move(110,150);mouse.up(110,150);
+        check(e.events.equals(Arrays.asList("p0:0:1174:590:0")));
+        e.events.clear();
+        mouse.down(1800,900);mouse.up(1802,900);
+        check(e.events.equals(Arrays.asList("p1:0:1174:590:0","p2:0:1174:590:0")));
+        e.events.clear();
+        mouse.down(300,400);mouse.secondDown(350,425);mouse.up(350,425);mouse.up(400,450);
+        check(e.events.equals(Arrays.asList("p1:1:1174:590:0","p2:1:1174:590:0")));
+        e.events.clear();
+        mouse.down(300,400);mouse.secondDown(350,430);mouse.move(353,495);mouse.up(354,511);
+        check(e.events.equals(Arrays.asList("p3:0:1174:590:2")));
+        e.events.clear();
+        mouse.down(200,200);mouse.move(-3000,4000);mouse.up(-3000,4000);
+        check(mouse.x()==v.x && v.contains(mouse.x(),mouse.y()) && mouse.y()>1079);
+        e.events.clear();
+        mouse.down(300,400);mouse.secondDown(350,430);mouse.cancel();mouse.up(350,430);
+        check(e.events.isEmpty());
+        mouse.down(300,400);
+        v=new Viewport(640,480,1280,720,2);mouse.layout(v,640,480);mouse.up(300,400);
+        check(v.contains(mouse.x(),mouse.y()) && e.events.isEmpty());
+    }
     static void keys(){
         check(InputKeys.map(29,false)==65 && InputKeys.map(54,false)==90);check(InputKeys.map(7,false)==48 && InputKeys.map(16,false)==57);
         check(InputKeys.map(131,false)==112 && InputKeys.map(142,false)==123);check(InputKeys.map(96,false)==13 && InputKeys.map(97,false)==27);
@@ -94,6 +123,6 @@ public final class InputContractTest {
                     Viewport v=new Viewport(sw,sh,c[0],c[1],mode);System.out.println(v.x+","+v.y+","+v.w+","+v.h);
                 }return;
         }
-        gestures();keys();settings();viewport();System.out.println("Input/settings: "+checks+" checks passed");
+        gestures();virtualMouse();keys();settings();viewport();System.out.println("Input/settings: "+checks+" checks passed");
     }
 }

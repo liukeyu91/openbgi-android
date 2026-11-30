@@ -49,4 +49,23 @@ static void Negotiation(void){
  MockAudioReset();assert(AndroidAudio_Open(&out,44100,1,1));assert(!AndroidAudio_Write(&out,input,882));AndroidAudio_Close(&out);
  MockAudioReset();
 }
-int main(void){Viewports();StreamContinuity(44100,48000);StreamContinuity(48000,44100);StreamContinuity(44100,44100);StreamContinuity(8000,384000);Negotiation();puts("Android output: scaling policy, negotiation, continuous resampling, duration/pitch, mono/float, partial writes and recovery passed");return 0;}
+static void Xruns(void)
+{
+    AndroidAudioOutput_t out={0};
+    int16_t input[882*2]={0};
+    MockAudioReset();
+    assert(AndroidAudio_Open(&out,44100,882,1));
+    mockAudio.xruns=3;
+    out.xrunReportAt=1;
+    assert(AndroidAudio_Write(&out,input,882));
+    assert(strstr(mockAudio.xrunLog,"total=3 delta=3 final=0"));
+    mockAudio.xruns=5;
+    AndroidAudio_Close(&out);
+    assert(strstr(mockAudio.xrunLog,"total=5 delta=2 final=1"));
+
+    assert(AndroidAudio_Open(&out,44100,882,1));
+    mockAudio.xruns=-1;
+    AndroidAudio_Close(&out);
+    assert(strstr(mockAudio.xrunLog,"unavailable=-1 final=1"));
+}
+int main(void){Viewports();StreamContinuity(44100,48000);StreamContinuity(48000,44100);StreamContinuity(44100,44100);StreamContinuity(8000,384000);Negotiation();Xruns();puts("Android output: scaling, resampling, recovery and underrun reporting passed");return 0;}

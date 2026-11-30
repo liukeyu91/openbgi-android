@@ -465,16 +465,22 @@ static int Opcode_Gfx2_ObjSetFixedOffset2(Thread_t* t)
 	return 0;
 }
 
-/* 92 14 (1.494 on): name, arc →
- * Preload an image file into that build's decoded-image cache, which
- * "90 10" consults first; "92 15" empties the cache.  The cache only saves
- * time: here the file is read and checked (a script error names a file
- * that is not an image) and nothing is kept. */
+/* 92 14 (1.494 on): name, arc →; read and check the image, warming the
+ * decoded-image cache. Large CBG images use the same worker as "90 10". */
 static int Opcode_Gfx2_PreloadImage(Thread_t* t)
 {
 	const char* name = (const char*)PopPtr(t);
 	const char* arc = (const char*)PopPtr(t);
 	RawImageHeader_t header;
+	Wait_t* wait;
+	if(!name)
+		ScriptError(MSG_LOAD_NULL_NAME, t);
+	wait = WaitBmpPreload_New(t, arc, name);
+	if(wait)
+	{
+		Thread_SetWait(t, wait);
+		return 2;
+	}
 	// The loader sizes its decoded buffer; preload only needs the header.
 	if(LoadFileRangeDecoded(&header, arc, name, 0, sizeof header) != 0 ||
 		(!BGI_IsCbg(&header) && header.bpp % 8 != 0))

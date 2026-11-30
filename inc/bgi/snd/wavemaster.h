@@ -8,9 +8,8 @@
  *                se.c, record.c, voice.c) with the container and codecs in
  *                src/snd/bw/.
  *
- * Every entry takes the library's lock around the operation.  Inside, the
- * original raises C++ exceptions carrying an int code that the locked
- * wrappers turn into the return value:
+ * Access to the mixer and its records is protected by the library lock.
+ * The original's exceptions become these return codes:
  *   0      ok
  *   1      already initialised              5     the sound device could not be opened
  *   0xc    file not found                   0xe   not a BW file (or an unknown codec)
@@ -82,6 +81,11 @@ int Wm_SeSetChannelVolume(int slot, uint32_t vol); // 1.588 on ("A0 2C"): the sl
  * with a fade-in of `fadeInMs` burnt into the samples, `gain` applied
  * and the sound played `rate` times as fast at the same pitch */
 uint32_t Wm_SeLoad(int slot, const void* bwFile, int fadeInMs, double gain, double rate);
+struct WmStream;
+uint32_t Wm_SeBeginLoad(int slot, uint32_t* generation);
+uint32_t Wm_SePrepare(struct WmStream** stream, const void* bwFile, uint32_t size, int fadeInMs, double gain, double rate);
+/* Completes a load for the current audio session and takes ownership of stream. */
+uint32_t Wm_SeFinishLoad(int slot, uint32_t generation, struct WmStream* stream, uint32_t result);
 int Wm_SeUnload(int slot);                    // drop the slot's sound
 int Wm_SePlay(int slot, int volume, int pan); // from the start, at `volume` and `pan`
 int Wm_SeStop(int slot);                      // stop and rewind

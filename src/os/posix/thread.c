@@ -61,6 +61,8 @@ static void* ThreadMain(void* p)
 OsThread_t* OS_ThreadStart(OsThreadFn_t fn, void* arg, int priority)
 {
 	OsThread_t* t = (OsThread_t*)calloc(1, sizeof *t);
+	if(!t)
+		return NULL;
 	t->fn = fn;
 	t->arg = arg;
 	BGI_UNUSED(priority); // raising priorities needs privileges on Linux; left at normal

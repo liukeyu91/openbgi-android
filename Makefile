@@ -338,6 +338,12 @@ $(BIN_DIR)/test_cbgcache$(EXE): tests/cbgcache.c $(LIB_OBJ) | $(BIN_DIR)
 $(BIN_DIR)/test_bitmapjob$(EXE): tests/bitmapjob.c $(LIB_OBJ) | $(BIN_DIR)
 	$(CC) $(CFLAGS) $(LDFLAGS) -Wl,--wrap=BGI_CbgDecode -Wl,--wrap=OS_ThreadStart -o $@ $< $(LIB_OBJ) $(LDLIBS)
 
+$(BIN_DIR)/test_largebmp$(EXE): tests/largebmp.c $(LIB_OBJ) | $(BIN_DIR)
+	$(CC) $(CFLAGS) $(LDFLAGS) -Wl,--wrap=BGI_CbgDecode -o $@ $< $(LIB_OBJ) $(LDLIBS)
+
+$(BIN_DIR)/test_snd$(EXE): tests/snd.c $(LIB_OBJ) | $(BIN_DIR)
+	$(CC) $(CFLAGS) $(LDFLAGS) -Wl,--wrap=WmStream_Open -o $@ $< $(LIB_OBJ) $(LDLIBS)
+
 $(BIN_DIR)/test_cbgfast$(EXE): tests/cbgfast.c src/core/cbg.c $(LIB_OBJ) | $(BIN_DIR)
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $< $(filter-out $(OBJ_DIR)/$(PLATFORM)/core/cbg.o,$(LIB_OBJ)) $(LDLIBS)
 

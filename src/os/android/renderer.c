@@ -3,6 +3,7 @@
  * The window reference is independent of the UI's Surface reference.
  */
 #include "renderer.h"
+#include "clock.h"
 #include <EGL/egl.h>
 #include <GLES2/gl2.h>
 #include <android/native_window.h>
@@ -27,10 +28,45 @@ static struct {
 static AndroidRenderStats_t gStats;
 static GLenum gGlError;
 
+enum { TIMING_SAMPLES = 120 };
+static struct {
+    uint64_t total[TIMING_SAMPLES], swap[TIMING_SAMPLES], interval[TIMING_SAMPLES];
+    uint64_t previousEnd;
+    unsigned count, intervals;
+} gTiming;
+
+static int CompareNs(const void* left,const void* right)
+{
+    uint64_t a=*(const uint64_t*)left,b=*(const uint64_t*)right;
+    return (a>b)-(a<b);
+}
+
+static unsigned P95(unsigned count) { return (count*95+99)/100-1; }
+
+static void LogTiming(uint64_t now)
+{
+    unsigned n=gTiming.count;
+    if(!n)return;
+    qsort(gTiming.total,n,sizeof gTiming.total[0],CompareNs);
+    qsort(gTiming.swap,n,sizeof gTiming.swap[0],CompareNs);
+    qsort(gTiming.interval,gTiming.intervals,sizeof gTiming.interval[0],CompareNs);
+    uint64_t interval=gTiming.intervals?gTiming.interval[P95(gTiming.intervals)]:0;
+    char log[256];
+    snprintf(log,sizeof log,"EGL timing: at_ms=%llu samples=%u total_p95_us=%llu swap_p95_us=%llu total_max_us=%llu"
+        " intervals=%u submit_interval_p95_us=%llu",
+        (unsigned long long)(now/1000000),n,(unsigned long long)(gTiming.total[P95(n)]/1000),
+        (unsigned long long)(gTiming.swap[P95(n)]/1000),(unsigned long long)(gTiming.total[n-1]/1000),
+        gTiming.intervals,(unsigned long long)(interval/1000));
+    gTiming.count=gTiming.intervals=0;
+    OsAndroid_Log(log);
+}
+
 AndroidRenderStats_t OsAndroid_RenderStats(void){return gStats;}
 
 void OsAndroid_RenderClose(void)
 {
+    if(gTiming.count)LogTiming(OsAndroid_MonotonicNs());
+    gTiming.previousEnd=0;
     if(gRender.display!=EGL_NO_DISPLAY){
         eglMakeCurrent(gRender.display,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);
         if(gRender.surface!=EGL_NO_SURFACE)eglDestroySurface(gRender.display,gRender.surface);
@@ -101,6 +137,7 @@ int OsAndroid_Render(ANativeWindow* window,unsigned generation,const uint32_t* p
     if(gRender.window!=window || gRender.generation!=generation){
         OsAndroid_RenderClose();if(!Open(window,generation))goto failed;
     }
+    uint64_t start=OsAndroid_MonotonicNs();
     if(!eglQuerySurface(gRender.display,gRender.surface,EGL_WIDTH,&sw) ||
         !eglQuerySurface(gRender.display,gRender.surface,EGL_HEIGHT,&sh) || sw<=0 || sh<=0)goto failed;
     if(gRender.width!=w || gRender.height!=h){
@@ -136,7 +173,19 @@ int OsAndroid_Render(ANativeWindow* window,unsigned generation,const uint32_t* p
     glVertexAttribPointer(0,2,GL_FLOAT,GL_FALSE,0,positions);glVertexAttribPointer(1,2,GL_FLOAT,GL_FALSE,0,uv);
     glEnableVertexAttribArray(0);glEnableVertexAttribArray(1);glDrawArrays(GL_TRIANGLE_STRIP,0,4);
     gGlError=glGetError();
+    uint64_t swap=OsAndroid_MonotonicNs();
     if(gGlError!=GL_NO_ERROR || !eglSwapBuffers(gRender.display,gRender.surface))goto failed;
+    uint64_t end=OsAndroid_MonotonicNs();
+    if(start && swap>=start && end>=swap){
+        unsigned i=gTiming.count++;
+        gTiming.total[i]=end-start;
+        gTiming.swap[i]=end-swap;
+        // Unchanged pictures may go unsubmitted, so these gaps are not dropped-frame counts.
+        if(gTiming.previousEnd && end>=gTiming.previousEnd)
+            gTiming.interval[gTiming.intervals++]=end-gTiming.previousEnd;
+        gTiming.previousEnd=end;
+        if(gTiming.count==TIMING_SAMPLES)LogTiming(end);
+    }
     if(presented)*presented=v;
     ++gStats.frames;return 1;
 failed:

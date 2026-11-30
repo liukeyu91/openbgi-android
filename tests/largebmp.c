@@ -17,6 +17,15 @@
 #include <unistd.h>
 #include <sys/stat.h>
 static int failures;
+static unsigned decodes;
+
+uint32_t __real_BGI_CbgDecode(const void* src, void* dst);
+uint32_t __wrap_BGI_CbgDecode(const void* src, void* dst)
+{
+	__atomic_add_fetch(&decodes, 1, __ATOMIC_RELAXED);
+	return __real_BGI_CbgDecode(src, dst);
+}
+
 #define CHECK(c)                                   \
 	do                                             \
 	{                                              \
@@ -65,11 +74,23 @@ static void CompressedSync(Thread_t* thread)
 	Thread_Push(thread, 0);
 	Thread_Push(thread, gEngine->tagData << gEngine->tagShift);
 	CHECK(vm_optable_92[0x14](thread) == 0);
+	Loader_Start();
+	unsigned before = __atomic_load_n(&decodes, __ATOMIC_RELAXED);
+	Thread_Push(thread, 0);
+	Thread_Push(thread, gEngine->tagData << gEngine->tagShift);
+	CHECK(vm_optable_92[0x14](thread) == 2 && thread->wait != NULL);
+	int status = 0;
+	for(int i = 0; i < 5000 && !(status = Thread_PollWait(thread)); ++i)
+		OS_SleepMs(1);
+	CHECK(status == 1 && __atomic_load_n(&decodes, __ATOMIC_RELAXED) == before + 1);
+	Loader_Stop();
 	Loader_FreeCache();BmpMgr_FreeAll(gBmpMgr);
 	Loader_SetCacheSize(2u*40737616+128);
 	for(int cached=0;cached<2;cached++) {
 		if(cached)CHECK(unlink("large.cbg")==0);
+		before = __atomic_load_n(&decodes, __ATOMIC_RELAXED);
 		CHECK(BmpOp_LoadFile(0,NULL,"large.cbg")==0);
+		CHECK(__atomic_load_n(&decodes, __ATOMIC_RELAXED) == before + !cached);
 		Bmp_t bitmap;CHECK(BmpMgr_GetInfo(gBmpMgr,&bitmap,0));
 		CHECK(bitmap.w==4140 && bitmap.h==2460);
 		CHECK(bitmap.pixels[0]==128 && bitmap.pixels[3]==255);

@@ -3,6 +3,9 @@ package org.openbgi.port;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -38,6 +41,9 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     private GameSettings settings;
     private GameDataLock saveLock,patchLock;
     private TouchInput touch;
+    private VirtualMouse virtualMouse;
+    private View mouseCursor;
+    private boolean virtualMouseOn;
     private InputKeys keys;
     private InputManager inputManager;
     private int canvasW=1280,canvasH=720,mouseButtons;
@@ -45,6 +51,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     private LinearLayout interruption;
     private TextView interruptionText;
     private Button skipButton;
+    private Button mouseButton;
     private TextInput textInput;
     private AlertDialog messageDialog;
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -161,7 +168,10 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
                 if(ready) keys.tap(0x0d);
             }
         });
-        if(settings.virtualKeys) addVirtualKeys(root);
+        if(settings.virtualKeys) {
+            addVirtualKeys(root);
+            addMouseCursor(root);
+        }
         interruption = new LinearLayout(this);
         interruption.setOrientation(LinearLayout.VERTICAL); interruption.setGravity(Gravity.CENTER);
         interruption.setBackgroundColor(0xcc000000); interruption.setClickable(true);
@@ -190,6 +200,10 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
                 action==MotionEvent.ACTION_CANCEL?TouchInput.CANCEL:TouchInput.MOVE,button,e.getX(),e.getY(),0,w,h);
             return true;
         }
+        if(virtualMouseOn) {
+            handleVirtualMouse(e);
+            return true;
+        }
         if(action==MotionEvent.ACTION_DOWN)touch.down(e.getPointerId(0),e.getX(),e.getY(),w,h,
             new Viewport(w,h,canvasW,canvasH,settings.scale).contains(e.getX(),e.getY()));
         else if(action==MotionEvent.ACTION_POINTER_DOWN)touch.secondPointer();
@@ -202,6 +216,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     }
     private void cancelInput() {
         if(touch!=null)touch.cancel();if(keys!=null)keys.clear();mouseButtons=0;
+        if(virtualMouse!=null)virtualMouse.cancel();
         updateSkipButton();
         if(ready && surface!=null)nativePointer(TouchInput.CANCEL,0,0,0,0,surface.getWidth(),surface.getHeight());
     }
@@ -210,7 +225,11 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         stopFastForward();
         if(textInput!=null)textInput.pause();
         if(vk!=0)keys.tap(vk);
-        else nativePointer(TouchInput.WHEEL,0,surface.getWidth()/2f,surface.getHeight()/2f,1,surface.getWidth(),surface.getHeight());
+        else {
+            boolean atCursor=virtualMouseOn && virtualMouse.available();
+            nativePointer(TouchInput.WHEEL,0,atCursor?virtualMouse.x():surface.getWidth()/2f,
+                atCursor?virtualMouse.y():surface.getHeight()/2f,1,surface.getWidth(),surface.getHeight());
+        }
     }
     private void updateSkipButton(){
         if(skipButton!=null){boolean on=keys!=null && keys.shortcutHeld();skipButton.setText(on?getString(R.string.stop_skip):getString(R.string.skip));skipButton.setSelected(on);
@@ -221,6 +240,82 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         if(!ready || !resumed || !focused || keys==null || audioFocus==null || !audioFocus.running())return;
         if(textInput!=null)textInput.pause();
         keys.toggleShortcut(settings.skipKey);updateSkipButton();
+    }
+    private void addMouseCursor(FrameLayout root) {
+        Path arrow = new Path();
+        arrow.moveTo(2, 2);
+        arrow.lineTo(2, 19);
+        arrow.lineTo(7, 14);
+        arrow.lineTo(11, 22);
+        arrow.lineTo(14, 20);
+        arrow.lineTo(10, 12);
+        arrow.lineTo(17, 12);
+        arrow.close();
+        mouseCursor = new View(this) {
+            private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            @Override protected void onDraw(Canvas canvas) {
+                canvas.save();
+                canvas.scale(getWidth()/20f, getHeight()/24f);
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(0xffffffff);
+                canvas.drawPath(arrow, paint);
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(1.5f);
+                paint.setStrokeJoin(Paint.Join.ROUND);
+                paint.setColor(0xff101915);
+                canvas.drawPath(arrow, paint);
+                canvas.restore();
+            }
+        };
+        mouseCursor.setVisibility(View.INVISIBLE);
+        mouseCursor.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        root.addView(mouseCursor,new FrameLayout.LayoutParams(Ui.dp(this,20),Ui.dp(this,24),Gravity.TOP|Gravity.LEFT));
+        virtualMouse = new VirtualMouse((action,button,x,y,w,h,wheel)->{
+            if(ready)nativePointer(action,button,x,y,wheel,w,h);
+            if(action==TouchInput.MOVE)updateMouseCursor();
+        },ViewConfiguration.get(this).getScaledTouchSlop(),Ui.dp(this,32));
+    }
+    private void updateMouseCursor() {
+        if(mouseCursor==null)return;
+        boolean shown=virtualMouseOn && virtualMouse.available() && focused && rendering();
+        if(shown){
+            mouseCursor.setTranslationX(virtualMouse.x()-Ui.dp(this,2));
+            mouseCursor.setTranslationY(virtualMouse.y()-Ui.dp(this,2));
+        }
+        mouseCursor.setVisibility(shown?View.VISIBLE:View.INVISIBLE);
+    }
+    private void layoutVirtualMouse() {
+        if(virtualMouse==null)return;
+        int w=surface.getWidth(), h=surface.getHeight();
+        virtualMouse.layout(new Viewport(w,h,canvasW,canvasH,settings.scale),w,h);
+        updateMouseCursor();
+        if(virtualMouseOn && focused && rendering())virtualMouse.hover();
+    }
+    private void toggleVirtualMouse() {
+        if(!rendering() || !focused)return;
+        cancelInput();
+        if(textInput!=null)textInput.pause();
+        virtualMouseOn=!virtualMouseOn;
+        mouseButton.setSelected(virtualMouseOn);
+        mouseButton.setBackground(Ui.touch(this,virtualMouseOn?0xe091452d:0xe0246f5d,12));
+        updateMouseCursor();
+        if(virtualMouseOn){
+            virtualMouse.hover();
+            Toast.makeText(this,R.string.virtual_mouse_gestures,Toast.LENGTH_LONG).show();
+        }
+    }
+    private void handleVirtualMouse(MotionEvent e) {
+        int action=e.getActionMasked(), count=e.getPointerCount();
+        if(action==MotionEvent.ACTION_CANCEL || count>2){virtualMouse.cancel();return;}
+        float x=e.getX(), y=e.getY();
+        if(count==2){x=(x+e.getX(1))*.5f;y=(y+e.getY(1))*.5f;}
+        switch(action){
+            case MotionEvent.ACTION_DOWN: virtualMouse.down(x,y); break;
+            case MotionEvent.ACTION_POINTER_DOWN: virtualMouse.secondDown(x,y); break;
+            case MotionEvent.ACTION_MOVE: virtualMouse.move(x,y); break;
+            case MotionEvent.ACTION_POINTER_UP:
+            case MotionEvent.ACTION_UP: virtualMouse.up(x,y); break;
+        }
     }
     private void addVirtualKeys(FrameLayout root) {
         LinearLayout container=Ui.column(this);
@@ -236,7 +331,12 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             LinearLayout.LayoutParams keyParams=new LinearLayout.LayoutParams(-2,Ui.dp(this,48));keyParams.rightMargin=Ui.dp(this,6);row.addView(button,keyParams);
         }
         skipButton=Ui.button(this,getString(R.string.skip),false,this::toggleFastForward);skipButton.setTextSize(12);skipButton.setTextColor(0xfff5f5f0);
-        skipButton.setBackground(Ui.touch(this,0xe0246f5d,12));row.addView(skipButton,new LinearLayout.LayoutParams(-2,Ui.dp(this,48)));
+        skipButton.setBackground(Ui.touch(this,0xe0246f5d,12));
+        LinearLayout.LayoutParams skipParams=new LinearLayout.LayoutParams(-2,Ui.dp(this,48));
+        skipParams.rightMargin=Ui.dp(this,6);row.addView(skipButton,skipParams);
+        mouseButton=Ui.button(this,getString(R.string.virtual_mouse),false,this::toggleVirtualMouse);
+        mouseButton.setTextSize(12);mouseButton.setTextColor(0xfff5f5f0);mouseButton.setBackground(Ui.touch(this,0xe0246f5d,12));
+        row.addView(mouseButton,new LinearLayout.LayoutParams(-2,Ui.dp(this,48)));
         toggle.setOnClickListener(v->{boolean open=scroll.getVisibility()!=View.VISIBLE;if(!open)stopFastForward();scroll.setVisibility(open?View.VISIBLE:View.GONE);toggle.setText(open?getString(R.string.shortcuts_collapse):getString(R.string.shortcuts));});
         FrameLayout.LayoutParams floating=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.LEFT);floating.setMargins(Ui.dp(this,12),Ui.dp(this,12),Ui.dp(this,12),0);root.addView(container,floating);
     }
@@ -262,6 +362,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         if(!running || !focused)cancelInput();
         if(ready) nativeState(running, focused);
         updateFrames();
+        updateMouseCursor();
         if(interruption != null) {
             boolean paused = resumed && audioFocus != null && !audioFocus.running();
             interruption.setVisibility(paused ? View.VISIBLE : View.GONE);
@@ -291,8 +392,9 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     @Override public void surfaceCreated(SurfaceHolder holder) { /* Attach once dimensions are known. */ }
     @Override public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
         cancelInput();surfaceReady=true;if(ready) nativeSurface(holder.getSurface());updateFrames();
+        layoutVirtualMouse();
     }
-    @Override public void surfaceDestroyed(SurfaceHolder holder) { cancelInput();surfaceReady=false;updateFrames();if(ready) nativeSurface(null); }
+    @Override public void surfaceDestroyed(SurfaceHolder holder) { cancelInput();surfaceReady=false;updateFrames();updateMouseCursor();if(ready) nativeSurface(null); }
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
         if(resumed && audioFocus != null && !audioFocus.running()) return super.dispatchKeyEvent(event);
         if(textInput != null && textInput.hasFocus()) return super.dispatchKeyEvent(event);
@@ -313,7 +415,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     /** Worker calls only enqueue UI work, so modal waits never block Android's UI. */
     public void editCommand(int op, int a, int b, int c, int d, int revision, int encoding, byte[] text) {
         ui.post(() -> {
-            if(op==11){canvasW=a;canvasH=b;}
+            if(op==11){canvasW=a;canvasH=b;layoutVirtualMouse();}
             if(op==4 && a!=0)cancelInput();
             if(ready && !isDestroyed() && textInput!=null)textInput.apply(op,a,b,c,d,revision,encoding,text);
         });

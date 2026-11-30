@@ -31,7 +31,7 @@ OpenBGI 是 BGI / Ethornell 引擎的 C99 重写。本仓库提供 Android 移�
 导入时会自动展开已识别的汉化资源包，并应用已知游戏的编码与引擎设置。已有游戏可在卡片菜单选择“处理汉化补丁”。
 
 Android 版仍在开发中，不同作品的兼容性需要分别验证。
-`1.0.2-android` 的变更和测试范围见[版本说明](docs/android-1.0.2.md)和[已知限制](docs/known-issues.md)。
+`1.0.3-android` 的变更和测试范围见[版本说明](docs/android-1.0.3.md)和[已知限制](docs/known-issues.md)。
 
 ## AI 协作
 
@@ -100,7 +100,7 @@ The games we have been working on, with the engine build each one needs
 | Yumahorome | `Yumahorome` | 1.662 | Boots, but crashes in prolouge |
 | Arcana Alchemia | `ArcanaAlchemia` | 1.667 | Testing in progress |
 | Haruka Ao no Hanayome ni | `HarukaAonoHanayomeni` | 1.669 | Testing in progress |
-| Lovepical Poppy | `LovepicalPoppy` | 1.680 | Boots to the title screen |
+| Lovepical Poppy (Simplified and Traditional Chinese) | `LovepicalPoppy` | 1.680 | Playable through the opening scenes in desktop testing |
 
 ### Definitions
 

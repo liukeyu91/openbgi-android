@@ -35,7 +35,7 @@ For MakingHD imports affected by the equal-size compression bug, update to **0.1
 
 The Android port is still under development. Compatibility needs to be verified per title. Static instruction checks and successful resource extraction do not establish full-game compatibility. Streamed BF_Movie formats remain unsupported; see the [movie implementation notes](docs/android-movie.md) (Chinese) for details.
 
-See the [1.0.2-android release notes](docs/android-1.0.2.md) and [known limitations](docs/known-issues.md) for changes and test coverage.
+See the [1.0.3-android release notes](docs/android-1.0.3.md) and [known limitations](docs/known-issues.md) for changes and test coverage.
 
 ## AI collaboration
 
@@ -107,7 +107,7 @@ The games we have been working on, with the engine build each one needs
 | Yumahorome | `Yumahorome` | 1.662 | Boots, but crashes in prolouge |
 | Arcana Alchemia | `ArcanaAlchemia` | 1.667 | Testing in progress |
 | Haruka Ao no Hanayome ni | `HarukaAonoHanayomeni` | 1.669 | Testing in progress |
-| Lovepical Poppy | `LovepicalPoppy` | 1.680 | Boots to the title screen |
+| Lovepical Poppy (Simplified and Traditional Chinese) | `LovepicalPoppy` | 1.680 | Playable through the opening scenes in desktop testing |
 
 ### Definitions
 

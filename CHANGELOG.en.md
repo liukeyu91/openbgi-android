@@ -5,6 +5,7 @@
 
 | Version | Changes |
 | --- | --- |
+| 1.0.3-android | Ships the OpenBGI 1.1 core alongside OpenBGI Android, both with CP932. Adds a virtual mouse, reduces image and audio loading stalls, and improves MakingHD and Lovepical Poppy compatibility. |
 | 1.0.2-android | Both the full and the SAF APK carry the two cores (the Android one and the upstream one), with CP932 (Windows-31J) support. The upstream core takes in 1.680: LovepicalPoppy boots to its title. The library takes ISO/UDF disc images and ZIP archives in place, without copying resources, and migrates the saves the medium ships. Fix a crash when preloading large images. |
 | 1.0.1-android | Add eight interface languages, translation overlay checks, a desktop installer-to-ZIP tool, read-only game folders, a SAF APK and runtime summaries. Improve 1.492, 1.636 and 1.680 compatibility. |
 | 1.0 | Add direct-folder play, translation font overrides and patch updates; improve large-image loading and crash diagnostics. |

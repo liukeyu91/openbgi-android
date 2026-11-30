@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/../../.." && pwd)
-upstream=$(CDPATH= cd -- "${1:?Pass the upstream v1.0 checkout}" && pwd)
+upstream=$(CDPATH= cd -- "${1:?Pass the upstream checkout}" && pwd)
 formal=$(CDPATH= cd -- "${2:?Pass the Android build output containing arm64-v8a}" && pwd)
 mkdir -p "${3:?Pass a separate comparison build directory}"
 out=$(CDPATH= cd -- "$3" && pwd)
@@ -15,6 +15,15 @@ esac
 core="$upstream/bin/android/libopenbgi-arm64.so"
 lib="$formal/arm64-v8a/libopenbgi.so"
 test -f "$core" && test -f "$lib"
+ANDROID_UPSTREAM_CORE_VERSION=$(awk '
+    $2 == "OPENBGI_API_MAJOR" { major = $3 }
+    $2 == "OPENBGI_API_MINOR" { minor = $3 }
+    END {
+        if (major !~ /^[0-9]+$/ || minor !~ /^[0-9]+$/) exit 1
+        print major "." minor
+    }
+' "$upstream/include/openbgi.h")
+export ANDROID_UPSTREAM_CORE_VERSION
 host="$root/src/host/android"
 cc=${ANDROID_CC:-"${ANDROID_NDK_HOME:?}/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang"}
 mkdir -p "$out/arm64-v8a"

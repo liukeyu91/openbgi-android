@@ -86,7 +86,9 @@ python3 "$root/tools/android/normalize-zip.py" "$stage/resources.zip" "$stage/re
 mkdir -p "$stage/classes"
 sh "$root/tools/android/generate-profiles.sh" "$stage/EngineProfiles.java"
 python3 "$root/tools/android/generate-patch-profiles.py" "$stage/PatchProfiles.java"
-printf 'package org.openbgi.port;\nfinal class BuildFeatures { static final boolean DUAL_CORE = %s; }\n' "$dual_core" > "$stage/BuildFeatures.java"
+core_version=${ANDROID_UPSTREAM_CORE_VERSION:-1.0}
+printf 'package org.openbgi.port;\nfinal class BuildFeatures {\n    static final boolean DUAL_CORE = %s;\n    static final String UPSTREAM_CORE_VERSION = "%s";\n}\n' \
+    "$dual_core" "$core_version" > "$stage/BuildFeatures.java"
 javac --release 8 -encoding UTF-8 -classpath "$platform" -d "$stage/classes" \
     "$stage/org/openbgi/port/R.java" "$stage/BuildFeatures.java" "$root/tools/android/AppLanguage.java" "$root/tools/android/AppMessages.java" \
     "$root/tools/android/Ui.java" "$root/tools/android/LibraryCover.java" "$root/tools/android/SaveBackup.java" "$root/tools/android/SaveRestore.java" "$root/tools/android/GameDataLock.java" \
@@ -95,6 +97,7 @@ javac --release 8 -encoding UTF-8 -classpath "$platform" -d "$stage/classes" \
     "$root/tools/android/ProgramCompatibility.java" "$root/tools/android/NativeProgramInspector.java" "$root/tools/android/DirectGame.java" "$root/tools/android/GameStorage.java" \
     "$root/tools/android/Blob.java" "$root/tools/android/DiscImage.java" "$root/tools/android/ContainerGame.java" "$root/tools/android/ResourceLayers.java" \
     "$stage/PatchProfiles.java" "$root/tools/android/PatchImport.java" "$root/tools/android/PatchDoctor.java" "$root/tools/android/TranslationRuntime.java" "$root/tools/android/PatchEvb.java" "$root/tools/android/PatchAplib.java" "$root/tools/android/PatchCpk.java" "$root/tools/android/PatchCamellia.java" \
+    "$root/tools/android/VirtualMouse.java" \
     "$stage/EngineProfiles.java" "$root/tools/android/TouchInput.java" "$root/tools/android/InputKeys.java" "$root/tools/android/GameSettings.java" "$root/tools/android/SettingsDialog.java" "$root/tools/android/Viewport.java" "$root/tools/android/AudioFocusController.java" "$root/tools/android/GameAudioFocus.java" "$root/tools/android/InputDialogs.java" "$root/tools/android/GameTextCodec.java" "$root/tools/android/TextInput.java" "$root/tools/android/GameActivity.java" "$root/tools/android/LauncherActivity.java" "$root/tools/android/GameImport.java" "$root/tools/android/GamePatch.java" "$root/tools/android/CrashLogs.java" "$root/tools/android/RunReport.java"
 jar cf "$stage/launcher.jar" -C "$stage/classes" .
 python3 "$root/tools/android/normalize-zip.py" "$stage/launcher.jar" "$stage/launcher-sorted.jar" --epoch "$epoch"

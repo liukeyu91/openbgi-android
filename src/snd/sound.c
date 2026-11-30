@@ -331,7 +331,7 @@ void Sound_ClearTable(void)
  * library; the library's result (the slot's descriptor is kept even when
  * the load fails).  From 1.547 on the descriptor's word at +0x3c becomes
  * 65536 / rate, which scales the length Se_GetLength reports. */
-uint32_t Sound_LoadSe(int slot, const void* desc, int fadeInMs, double gain, double rate)
+void Sound_SetSeDescriptor(int slot, const void* desc, double rate)
 {
 	memcpy(gSeDesc[slot], desc, SE_DESC_SIZE);
 	if(gEngine->gen >= GEN_1_547)
@@ -340,6 +340,11 @@ uint32_t Sound_LoadSe(int slot, const void* desc, int fadeInMs, double gain, dou
 		uint32_t v = step >= -9.2e18 && step <= 9.2e18 ? (uint32_t)(int64_t)step : 0x80000000u; // (the x87's "indefinite" otherwise)
 		memcpy(gSeDesc[slot] + 0x3c, &v, 4);
 	}
+}
+
+uint32_t Sound_LoadSe(int slot, const void* desc, int fadeInMs, double gain, double rate)
+{
+	Sound_SetSeDescriptor(slot, desc, rate);
 	return Wm_SeLoad(slot, desc, fadeInMs, gain, rate);
 }
 

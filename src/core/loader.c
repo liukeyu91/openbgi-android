@@ -11,30 +11,46 @@
  * "90 .." / "A0 ..": 0 while a file job is pending, the loaded size (or
  * -1) when done; -1 while a sound job is pending, then 0 or an error code.
  *
- * Generic file/sound jobs run inline here. Large CBG bitmap waits use
- * bitmapjob.c to read and decode through an independently owned handle
- * on a worker; VM state and bitmap creation remain on the engine thread.
+ * Generic reads and script-memory sound loads run inline. File-backed
+ * effects and large CBG images can decode on workers.
  */
 #include "bgi/file.h"
 #include "bgi/sound.h"
+#include "bgi/snd/bw.h"
+#include "bgi/snd/wavemaster.h"
 #include "bgi/error.h"
 #include "bgi/sys.h"
 #include "bgi/codec.h"
+#ifdef BGI_ANDROID
+#include "bgi/crash.h"
+#endif
 
 static int gLoaderRun; // between Loader_Start and Loader_Stop
 
-/* A file job ("90 10", "90 F4"): *status = LoadFile(buf, arc, name), or
- * -1 when the load threw (the original catches the C++ exception on the
- * loader thread, so a missing file does not stop the machine). */
-void Loader_QueueFile(uint32_t* status, void* buf, const char* arc, const char* name)
+struct SeLoadJob
+{
+	OsThread_t* worker;
+	const void* data;
+	WmStream_t* stream;
+	uint32_t size, result, generation, done;
+	int slot, fadeInMs, began;
+	double gain, rate;
+};
+
+/* Accessed by the engine thread. Other waits retry when this job retires. */
+static SeLoadJob_t* gSeJob;
+
+/* A file job ("90 10", "90 F4"): the caller owns *buf, and *status is
+ * its byte count or -1 when the load failed. */
+void Loader_QueueFile(uint32_t* status, uint8_t** buf, const char* arc, const char* name)
 {
 	BgiTryFrame_t frame;
 	*status = 0;
 	if(BGI_TRY(frame))
 	{
-		uint32_t r = LoadFile(buf, arc, name);
+		uint32_t r = LoadFileAlloc(buf, arc, name);
 		BGI_END_TRY(frame);
-		*status = r;
+		*status = r ? r : 0xffffffffu;
 	}
 	else
 	{
@@ -42,12 +58,19 @@ void Loader_QueueFile(uint32_t* status, void* buf, const char* arc, const char* 
 	}
 }
 
-/* A sound job ("A0 20"): load the BW file `desc` into sound-effect slot
- * `slot` with Sound_LoadSe (with the fade-in, gain and playback rate)
- * and translate the library's result into the
- * status word: 0 and 20 (the library is not running) give 0; 14 (not a
- * BW file) gives 0x80000001; 18 gives 0x80000002; any other code, and a
- * thrown error, give 0x8fffffff. */
+static uint32_t SeLoadStatus(uint32_t result)
+{
+	switch(result)
+	{
+		case 0:
+		case 20: return 0;
+		case 14: return 0x80000001u;
+		case 18: return 0x80000002u;
+		default: return 0x8fffffffu;
+	}
+}
+
+/* A0 28 may point into mutable script memory. Consume it on this thread. */
 void Loader_QueueSe(uint32_t* status, int slot, const void* desc, int fadeInMs, double gain, double rate)
 {
 	BgiTryFrame_t frame;
@@ -56,19 +79,79 @@ void Loader_QueueSe(uint32_t* status, int slot, const void* desc, int fadeInMs, 
 	{
 		uint32_t r = Sound_LoadSe(slot, desc, fadeInMs, gain, rate);
 		BGI_END_TRY(frame);
-		switch(r)
-		{
-			case 0:
-			case 20: *status = 0; break;
-			case 14: *status = 0x80000001u; break;
-			case 18: *status = 0x80000002u; break;
-			default: *status = 0x8fffffffu; break;
-		}
+		*status = SeLoadStatus(r);
 	}
 	else
 	{
 		*status = 0x8fffffffu;
 	}
+}
+
+static void DecodeSe(void* context)
+{
+	SeLoadJob_t* job = context;
+#ifdef BGI_ANDROID
+	OsAndroid_CrashThread();
+#endif
+	job->result = Wm_SePrepare(&job->stream, job->data, job->size, job->fadeInMs, job->gain, job->rate);
+	__atomic_store_n(&job->done, 1, __ATOMIC_RELEASE);
+}
+
+SeLoadJob_t* Loader_StartSe(int slot, const void* data, uint32_t size, int fadeInMs, double gain, double rate)
+{
+	SeLoadJob_t* job;
+	if(gSeJob)
+		return NULL;
+	job = BGI_Calloc(sizeof *job);
+	gSeJob = job;
+	job->data = data;
+	job->size = size;
+	job->slot = slot;
+	job->fadeInMs = fadeInMs;
+	job->gain = gain;
+	job->rate = rate;
+	job->result = Wm_SeBeginLoad(slot, &job->generation);
+	job->began = job->result == 0;
+	if(job->began)
+	{
+		if(gLoaderRun)
+			job->worker = OS_ThreadStart(DecodeSe, job, OS_PRIO_NORMAL);
+		if(!job->worker)
+			DecodeSe(job);
+	}
+	else
+		job->done = 1;
+	return job;
+}
+
+int Loader_PollSe(SeLoadJob_t** pending, uint32_t* status)
+{
+	SeLoadJob_t* job = *pending;
+	uint32_t result;
+	if(!__atomic_load_n(&job->done, __ATOMIC_ACQUIRE))
+		return 0;
+	result = job->result;
+	if(job->began)
+	{
+		result = Wm_SeFinishLoad(job->slot, job->generation, job->stream, result);
+		job->stream = NULL;
+	}
+	if(job->size >= SE_DESC_SIZE && (uint32_t)job->slot < SE_SLOTS && (!job->began || result != 20))
+		Sound_SetSeDescriptor(job->slot, job->data, job->rate);
+	*status = SeLoadStatus(result);
+	Loader_DestroySe(job);
+	*pending = NULL;
+	return 1;
+}
+
+void Loader_DestroySe(SeLoadJob_t* job)
+{
+	if(!job)
+		return;
+	OS_ThreadJoin(job->worker);
+	WmStream_Close(job->stream);
+	gSeJob = NULL;
+	BGI_Free(job);
 }
 
 // part of Engine_Init: the original starts the loader thread here

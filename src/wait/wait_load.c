@@ -57,8 +57,7 @@ typedef struct WaitSeLoad // 0x250 bytes
 	int fadeInMs;     // a fade-in burnt into the samples ("A0 21")
 	double gain;      // sample multiplier (1.0 for "A0 20")
 	double rate;      // playback rate at the same pitch (1.0 but for "A0 27")
-	int queued;       // the data has been handed to the sound loader
-	uint32_t status2; // the sound loader's status: -1 pending, 0 ok, 0x8xxxxxxx error
+	SeLoadJob_t* job;
 } WaitSeLoad_t;
 
 typedef struct LoaderVtbl
@@ -94,27 +93,20 @@ static void WaitLoader_Init(WaitLoader_t* w, Thread_t* t, const char* arc, const
 static void WaitLoader_Read(WaitLoader_t* w, int useCache, int bitmap)
 {
 	w->useCache = useCache && gFileCache != NULL;
-	/* The decoded image may be much larger than its compressed entry:
-     * Full HD sprite sheets exceed the original 32 MiB scratch buffer. */
 	uint32_t bytes = 0;
 	w->cacheHit = w->useCache && FileCache_Lookup(gFileCache, NULL, &bytes, ARC_ARG(w), w->name);
 	w->status=0;
 	if(!w->cacheHit && bitmap && (w->bitmapJob=Loader_StartBitmap(&w->buf,ARC_ARG(w),w->name))!=NULL)
 		return;
-	if(!w->cacheHit)
-		bytes = GetLoadFileSize(ARC_ARG(w), w->name);
-	if(gEngine->gen < GEN_1_69_472 && bytes < 0x2000000u)
-		bytes = 0x2000000u;
-	if(bytes < 16)
-		bytes = 16;
-	w->buf = (uint8_t*)BGI_Alloc((size_t)bytes + 0x30);
-	memset(w->buf + bytes, 0, 0x30);
 	if(w->cacheHit)
 	{
+		bytes = BGI_MAX(bytes, 16u);
+		w->buf = (uint8_t*)BGI_Alloc((size_t)bytes + 0x30);
+		memset(w->buf + bytes, 0, 0x30);
 		FileCache_Lookup(gFileCache, w->buf, &w->status, ARC_ARG(w), w->name);
 		return;
 	}
-	Loader_QueueFile(&w->status, w->buf, ARC_ARG(w), w->name);
+	Loader_QueueFile(&w->status, &w->buf, ARC_ARG(w), w->name);
 }
 
 static void WaitLoader_Dtor(WaitLoader_t* w)
@@ -148,7 +140,7 @@ static int WaitLoader_Poll(Wait_t* base)
 
 // ---- bitmaps ---------------------------------------------------------------
 
-static void WaitBmpLoad_Destroy(Wait_t* base)
+static void WaitBitmap_Destroy(Wait_t* base)
 {
 	WaitLoader_Dtor((WaitLoader_t*)base);
 	BGI_Free(base);
@@ -201,7 +193,7 @@ static int WaitBmpLoad_Finish(WaitLoader_t* l)
 }
 
 static const LoaderVtbl_t WaitBmpLoad_Vtbl = {
-	{WaitBmpLoad_Destroy, WaitLoader_Poll, Wait_SetTimer, Wait_IsDirtyBase, Wait_OnMessage}, WaitBmpLoad_Finish};
+	{WaitBitmap_Destroy, WaitLoader_Poll, Wait_SetTimer, Wait_IsDirtyBase, Wait_OnMessage}, WaitBmpLoad_Finish};
 
 // load file `name` of archive `arc` ("0" = loose file) into bitmap slot bmpNo ("90 10"); uses the file cache
 Wait_t* WaitBmpLoad_New(Thread_t* t, int bmpNo, const char* arc, const char* name)
@@ -214,31 +206,65 @@ Wait_t* WaitBmpLoad_New(Thread_t* t, int bmpNo, const char* arc, const char* nam
 	return &w->l.w;
 }
 
+static int WaitBmpPreload_Poll(Wait_t* base)
+{
+	WaitLoader_t* w = (WaitLoader_t*)base;
+	Wait_Tick(base);
+	if(!Loader_PollBitmap(w->bitmapJob, &w->status))
+		return 0;
+	if(w->status == 0xffffffffu)
+	{
+		char msg[0x300];
+		snprintf(msg, sizeof msg, MSG_NOT_BG_FILE, w->arc, w->name);
+		ScriptError(msg, base->thread);
+	}
+	return 1;
+}
+
+static const WaitVtbl_t WaitBmpPreload_Vtbl = {
+	WaitBitmap_Destroy, WaitBmpPreload_Poll, Wait_SetTimer, Wait_IsDirtyBase, Wait_OnMessage};
+
+Wait_t* WaitBmpPreload_New(Thread_t* t, const char* arc, const char* name)
+{
+	uint8_t* buf;
+	BitmapJob_t* job = Loader_StartBitmap(&buf, arc, name);
+	WaitLoader_t* w;
+	if(!job)
+		return NULL;
+	w = BGI_Alloc(sizeof *w);
+	WaitLoader_Init(w, t, arc, name);
+	w->w.vt = &WaitBmpPreload_Vtbl;
+	w->bitmapJob = job;
+	w->buf = buf;
+	return &w->w;
+}
+
 // ---- sound effects ---------------------------------------------------------
 
 static void WaitSeLoad_Destroy(Wait_t* base)
 {
+	WaitSeLoad_t* w = (WaitSeLoad_t*)base;
+	Loader_DestroySe(w->job);
 	WaitLoader_Dtor((WaitLoader_t*)base);
 	BGI_Free(base);
 }
 
-/* the first call queues the data with the sound loader; the next ones wait
- * for its status (-1 pending) and report its errors as script errors (not
- * a BW file, not mono, the registration failed) */
+/* Wait for the sound decoder, then commit on the engine thread. */
 static int WaitSeLoad_Finish(WaitLoader_t* l)
 {
 	WaitSeLoad_t* w = (WaitSeLoad_t*)l;
 	Thread_t* t = l->w.thread;
 	char msg[0x100];
-	if(!w->queued)
+	uint32_t status;
+	if(!w->job)
 	{
-		Loader_QueueSe(&w->status2, w->slot, l->buf, w->fadeInMs, w->gain, w->rate);
-		w->queued = 1;
+		w->job = Loader_StartSe(w->slot, l->buf, l->status, w->fadeInMs, w->gain, w->rate);
 		return 0;
 	}
-	switch(w->status2)
+	if(!Loader_PollSe(&w->job, &status))
+		return 0;
+	switch(status)
 	{
-		case 0xffffffffu: return 0;
 		case 0x80000001u:
 			sprintf(msg, MSG_SE_NOT_BW, l->arc, l->name);
 			ScriptError(msg, t);
@@ -273,7 +299,7 @@ Wait_t* WaitSeLoad_New(Thread_t* t, int slot, const char* arc, const char* name,
 	w->fadeInMs = fadeInMs;
 	w->gain = gain;
 	w->rate = rate;
-	w->queued = 0;
+	w->job = NULL;
 	return &w->l.w;
 }
 

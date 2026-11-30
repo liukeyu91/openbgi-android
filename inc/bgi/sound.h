@@ -63,6 +63,7 @@ void Sound_ClearTable(void); // forget every effect descriptor (each script boot
  * makes the sound play that many times as fast at the same pitch; the
  * library's result */
 uint32_t Sound_LoadSe(int slot, const void* desc, int fadeInMs, double gain, double rate);
+void Sound_SetSeDescriptor(int slot, const void* desc, double rate);
 int Se_Unload(int slot);                    // "A0 22"
 int Se_Play(int slot, int volume, int pan); // "A0 24"
 int Se_Stop(int slot);                      // "A0 25"

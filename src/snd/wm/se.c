@@ -8,56 +8,83 @@
  */
 #include "wm_internal.h"
 
-/* Load the BW file at `bwFile` (header and data, already in memory: the
- * loader read it) into `slot`, decoded completely, with a fade-in of
- * `fadeInMs` burnt into the samples and `gain` applied to them, then
- * played `rate` times as fast at the same pitch (WmStream_TimeStretch;
- * 1.0 leaves it alone).  The slot's previous sound is dropped; the new
- * one is loaded stopped, at full volume with no fades (its own volume of
- * "A0 2C" stays).  0 ok, 0x14 not running, 0x15 bad slot, 0xe not a BW
- * file (or an unknown codec), 0x16 the decoder could not be set up. */
-uint32_t Wm_SeLoad(int slot, const void* bwFile, int fadeInMs, double gain, double rate)
+static uint32_t SeLoadStatus(int slot)
 {
-	const BwHeader_t* hdr = (const BwHeader_t*)bwFile;
-	WmSource_t* src;
-	WmStream_t* s;
-	WmRecord_t* r;
-	int err;
-	uint32_t res = 0;
-	Wm_Lock();
 	if(!Wm_Running())
-		res = WM_E_NOT_RUNNING;
-	else if((uint32_t)slot >= (uint32_t)Wm_SeSlotCount())
-		res = WM_E_BAD_CHANNEL;
-	else
-	{
-		r = &gSe[slot];
-		if(memcmp(hdr->magic, "bw  ", 4) != 0 || hdr->headerSize < sizeof *hdr)
-		{ // the original trusts the header; a non-BW file is caught here, before its size is believed for the copy
-			Wm_Unlock();
-			return WM_E_NOT_BW;
-		}
-		src = WmSource_FromMemory(bwFile, hdr->headerSize + hdr->dataSize);
-		s = WmStream_Open(src, gain, 1, &err);
-		if(!s)
-			res = err == WM_STREAM_ERR_DECODER ? WM_E_LOAD_FAILED : WM_E_NOT_BW; // (the original answers 0xe for any open failure)
-		else
-		{
-			WmStream_FadeIn(s, (uint32_t)fadeInMs); // the result is ignored: a fade longer than the sound changes nothing
-			if(rate != 1.0)
-				WmStream_TimeStretch(s, rate);
-			Voice_Attach(r->voice, s);
-			r->stream = s;
-			r->fadeVol.active = 0;
-			r->volume = 0x80;
-			r->fadeLevel = 0x80;
-			r->fade.active = 0;
-			r->active = 1;
-			Voice_SetVolume(r->voice, Record_Level(r));
-		}
-	}
+		return WM_E_NOT_RUNNING;
+	if((uint32_t)slot >= (uint32_t)Wm_SeSlotCount())
+		return WM_E_BAD_CHANNEL;
+	return 0;
+}
+
+uint32_t Wm_SeBeginLoad(int slot, uint32_t* generation)
+{
+	uint32_t res;
+	Wm_Lock();
+	res = SeLoadStatus(slot);
+	*generation = gWmGeneration;
 	Wm_Unlock();
 	return res;
+}
+
+/* Decode private bytes into a private stream. This can run on the loader. */
+uint32_t Wm_SePrepare(WmStream_t** stream, const void* bwFile, uint32_t size, int fadeInMs, double gain, double rate)
+{
+	const BwHeader_t* hdr = (const BwHeader_t*)bwFile;
+	WmStream_t* s;
+	int err;
+
+	*stream = NULL;
+	if(size < sizeof *hdr || memcmp(hdr->magic, "bw  ", 4) != 0 ||
+		hdr->headerSize < sizeof *hdr || hdr->headerSize > size || hdr->dataSize > size - hdr->headerSize)
+		return WM_E_NOT_BW;
+	s = WmStream_Open(WmSource_FromMemory(bwFile, hdr->headerSize + hdr->dataSize), gain, 1, &err);
+	if(!s)
+		return err == WM_STREAM_ERR_DECODER ? WM_E_LOAD_FAILED : WM_E_NOT_BW;
+	WmStream_FadeIn(s, (uint32_t)fadeInMs);
+	if(rate != 1.0)
+		WmStream_TimeStretch(s, rate);
+	*stream = s;
+	return 0;
+}
+
+/* Replace the slot with a stopped voice, keeping its master and aux levels. */
+uint32_t Wm_SeFinishLoad(int slot, uint32_t generation, WmStream_t* s, uint32_t result)
+{
+	WmStream_t* retired = s;
+	uint32_t res;
+	Wm_Lock();
+	res = generation == gWmGeneration ? SeLoadStatus(slot) : WM_E_NOT_RUNNING;
+	if(!res)
+		res = result;
+	if(!res)
+	{
+		WmRecord_t* r = &gSe[slot];
+		retired = r->voice->stream;
+		r->voice->stream = NULL; // release the retired samples after unlocking
+		Voice_Attach(r->voice, s);
+		r->stream = s;
+		r->fadeVol.active = 0;
+		r->volume = 0x80;
+		r->fadeLevel = 0x80;
+		r->fade.active = 0;
+		r->active = 1;
+		Voice_SetVolume(r->voice, Record_Level(r));
+	}
+	Wm_Unlock();
+	WmStream_Close(retired);
+	return res;
+}
+
+uint32_t Wm_SeLoad(int slot, const void* bwFile, int fadeInMs, double gain, double rate)
+{
+	WmStream_t* stream;
+	uint32_t generation;
+	uint32_t res = Wm_SeBeginLoad(slot, &generation);
+	if(res)
+		return res;
+	res = Wm_SePrepare(&stream, bwFile, UINT32_MAX, fadeInMs, gain, rate);
+	return Wm_SeFinishLoad(slot, generation, stream, res);
 }
 
 // drop the slot's sound; 0, 0x14 not running, 0x15 bad slot (an empty slot is not an error)

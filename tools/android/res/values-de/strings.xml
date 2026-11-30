@@ -168,7 +168,8 @@
     <string name="encoding_unset">"Wähle eine Textkodierung in den Spieleinstellungen."</string>
     <string name="engine_start_error">"Die Engine konnte nicht gestartet werden. Unter Info kannst du Protokolle exportieren."</string>
     <string name="core_android">"OpenBGI Android"</string>
-    <string name="core_upstream">"OpenBGI 1.0"</string>
+    <string name="virtual_mouse">"Virtuelle Maus"</string>
+    <string name="virtual_mouse_gestures">"Wischen zum Bewegen · Tippen zum Klicken · Mit zwei Fingern rechtsklicken oder scrollen"</string>
     <string name="resume_game">"Spiel fortsetzen"</string>
     <string name="stop_skip">"Vorspulen stoppen"</string>
     <string name="skip">"Vorspulen"</string>
