@@ -50,9 +50,11 @@ final class GameEncoding {
         if(ContainerGame.data(game)==null)
             try(GameDataLock lock=GameDataLock.acquire(game)){ContainerGame.data(game,layers.disc);}
         boolean refresh=known==null||!layers.disc.stamp.same(known.stamp);
-        GameSettings settings=prepare(layers,refresh);
-        if(refresh)ContainerGame.writeSummary(game,kind,layers.disc);
-        return settings;
+        if(refresh){
+            layers.disc.requireUnchanged(ContainerGame.requireSource(game));
+            ContainerGame.writeSummary(game,kind,layers.disc);
+        }
+        return prepare(layers,refresh);
     }
 
     static void requireSelectedLanguage(ResourceLayers layers,GameSettings settings)throws IOException {

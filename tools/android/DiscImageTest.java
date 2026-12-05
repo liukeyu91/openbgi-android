@@ -339,10 +339,21 @@ public final class DiscImageTest {
         }
         check(!second.same(first),"File replacement invalidates the summary");
         try(ResourceLayers layers=ResourceLayers.ofImage(entry,DiscImage.parse(zip,replacement.lines.toArray(new String[0])))){
+            reject(()->GameEncoding.prepareContainer(layers),"The selected language is missing from the replacement");
+        }
+        settings=GameSettings.load(entry);
+        check(settings.archiveLanguage.equals("cn")&&settings.encoding.equals("gbk"),"Refused launch preserves the selected language");
+        try(ResourceLayers summary=ResourceLayers.summary(entry,entry)){
+            check(summary.resolve("")==ArchiveLanguage.fromId("tc"),"Settings sees the replacement's language");
+            settings.archiveLanguage="tc";
+            GameEncoding.applyArchiveLanguage(summary,settings);
+            settings.save(entry);
+        }
+        try(ResourceLayers layers=ResourceLayers.ofImage(entry,DiscImage.parse(zip,replacement.lines.toArray(new String[0])))){
             settings=GameEncoding.prepareContainer(layers);
         }
         check(settings.archiveLanguage.equals("tc")&&settings.encoding.equals("big5")&&settings.encodingReady(),
-            "Replacement updates archive selection and automatic encoding");
+            "Replacement starts with the explicitly reselected language and encoding");
         check(settings.profile.equals("1.636"),"Manual engine profile survives replacement");
         check(second.same(ContainerGame.summary(entry).stamp),"Refreshed summary matches the replacement file");
         check(Arrays.equals(Files.readAllBytes(save.toPath()),saved),"Replacement preserves the existing save");
