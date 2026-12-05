@@ -51,6 +51,12 @@ static void CheckCanvas(void)
     CHECK(HostCanvasUpdate(&canvas, &frame, &damage));
     CHECK(damage.l == 0 && damage.t == 0 && damage.r == 1 && damage.b == 1);
     CHECK(canvas.pixels[0] == 0xffff00ff && canvas.pixels[1] == 0xff00ff00);
+    canvas.splitDamage = 1;
+    frame.change[1] = (OpenBGI_Rect_t){2,1,1,1};
+    bgrx[24] = 7;
+    CHECK(HostCanvasUpdate(&canvas, &frame, &damage));
+    CHECK(AndroidDamageCount(&damage) == 2 && canvas.pixels[5] == 0xff071e28);
+    CHECK(canvas.pixels[1] == 0xff00ff00);
     frame.changes = 0;
     CHECK(HostCanvasUpdate(&canvas, &frame, &damage) && damage.r == 0 && damage.b == 0);
     uint8_t rgb555[] = {0,0xfc, 0xe0,3, 0x1f,0, 0,0, 0xff,0x7f, 0,0, 0,0, 0,0};

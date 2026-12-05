@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <title>OpenBGI</title>
+    <link rel="stylesheet" href="style.css" />
+    <script src="shelf.js" defer></script>
+  </head>
+  <body>
+    <div class="shell">
+      <button id="home" class="brand" aria-label="OpenBGI">
+        <svg
+          class="mark"
+          aria-hidden="true"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 48 48"
+          width="36"
+          height="36"
+        >
+          <circle cx="24" cy="24" r="23" fill="#983f35" />
+          <path
+            fill="#fff8e8"
+            d="M8 17.5Q16 17.4 22.8 23v15Q16.8 33 8 32.5Zm32 0Q32 17.4 25.2 23v15Q31.2 33 40 32.5Z"
+          />
+          <path
+            fill="#ffdf99"
+            d="M24 6.5Q25.4 13 31 14.5Q25.4 16 24 21Q22.6 16 17 14.5Q22.6 13 24 6.5Z"
+          /></svg
+        >OpenBGI
+      </button>
+      <button id="add" class="add"></button>
+      <nav id="tabs">
+        <button id="libraryTab"></button>
+        <button id="guideTab"></button>
+        <button id="aboutTab"></button>
+      </nav>
+      <main id="main">
+        <section id="library">
+          <div class="hero">
+            <div class="hero-text">
+              <p id="heroLabel"></p>
+              <h1 id="heroTitle"></h1>
+              <button id="heroAction" class="primary"></button>
+            </div>
+          </div>
+          <section class="catalog">
+            <header class="catalog-head">
+              <div class="catalog-title">
+                <h2 id="catalogTitle"></h2>
+                <span id="count"></span>
+              </div>
+              <div class="controls">
+                <button id="find" class="tool" aria-controls="searchLine"></button
+                ><button id="sort" class="tool"></button>
+              </div>
+            </header>
+            <div id="searchLine" hidden>
+              <input id="search" type="search" autocomplete="off" /><button
+                id="closeSearch"
+                class="tool"
+              ></button>
+            </div>
+            <div id="gallery"></div>
+            <p id="result" role="status"></p>
+            <div id="empty" hidden>
+              <span class="empty-icon"></span>
+              <h3></h3>
+              <button class="text-link" id="emptyGuide"></button>
+            </div>
+          </section>
+        </section>
+        <section id="guidePage" class="paper" hidden>
+          <h1></h1>
+          <div id="chapters"></div>
+        </section>
+        <section id="aboutPage" class="paper" hidden>
+          <h1></h1>
+          <p id="version"></p>
+          <p id="compat"></p>
+          <div id="aboutLinks"></div>
+          <small>BGI / Ethornell　 GPL-2.0</small>
+        </section>
+      </main>
+    </div>
+  </body>
+</html>

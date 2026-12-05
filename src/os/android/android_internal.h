@@ -49,11 +49,14 @@ typedef struct AndroidHost
 	unsigned redraw;
 	uint64_t frameSerial;
 	int focused, resumed, destroyed, exited, scaleMode;
+	/* Immutable once the engine worker starts; shared with the upstream bridge. */
+	char plannedProfile[32], plannedEncoding[16], plannedLanguage[3];
+	int hasLaunchPlan;
 } AndroidHost_t;
 
 extern AndroidHost_t* gAndroidHost; // only the engine thread reads this pointer
 int OsAndroid_InitPaths(void);
-void OsAndroid_EngineOptions(char* out, size_t size);
+int OsAndroid_EngineOptions(char* out, size_t size);
 void OsAndroid_Log(const char* text);
 void OsAndroid_ReportVm(int final);
 void OsAndroid_ReportError(const char* body);

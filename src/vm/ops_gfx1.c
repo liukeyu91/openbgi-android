@@ -525,6 +525,7 @@ static int Opcode_Gfx1_BmpColourWithAlpha(Thread_t* t)
 		GFX_ERROR(t, MSG_RESAMPLE_SRC_INVALID, src);
 	if(d.mode != 2 || s.mode != 2)
 		return 0;
+	BmpMgr_MarkChanged(gBmpMgr, dst);
 	w = BGI_MIN(d.w, s.w);
 	h = BGI_MIN(d.h, s.h);
 	for(y = 0; y < h; y++)

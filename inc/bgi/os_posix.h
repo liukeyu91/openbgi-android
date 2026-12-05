@@ -25,6 +25,15 @@ int OsPosix_BaseHidden(const char* native);
 int OsPosix_WritePath(const char* win, char* out, size_t n, int createParents);
 int OsPosix_HasDataDirectory(void);
 int OsPosix_MountDisc(const char* native); // NULL unmounts
+void OsPosix_ClearDiscCache(void);
+int OsPosix_DiscMounted(void);
+typedef struct DiscInflated OsDiscRead_t;
+/* Report an existing loose path or container entry, and optionally start
+ * inflating its compressed data. Reads still resolve the path normally. */
+int OsPosix_PrepareDiscPath(const char* path, OsDiscRead_t** pending);
+int OsPosix_DiscReadReady(OsDiscRead_t* pending);
+void OsPosix_ReleaseDiscRead(OsDiscRead_t* pending);
+void OsPosix_LogDiscReads(void);
 int OsPosix_SetArchiveLanguage(const char* language);
 const char* OsPosix_LocalizedArchive(const char* path, char* out, size_t n);
 void OsPosix_ArchiveLogicalName(const char* name, char* out, size_t n);

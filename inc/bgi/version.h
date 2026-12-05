@@ -103,6 +103,9 @@ typedef struct EngineProfile
 	uint32_t bootData;  // ... and of its data area
 	int seSlots;        // 0: 64 slots, 128: extended sound slots
 	int screenModes;    // 0: generation default, 16: extended 1.659.8 display table
+	int richTextMetrics; // 0: line count, 1: saved rich text metrics handle
+	int textLayoutQueryReversed; // 0: no, out; 1: out, no operand order
+	int spriteBitmapQuery; // 0: base parameter query, 1: sprite bitmap query at 0x10
 } EngineProfile_t;
 
 extern const EngineProfile_t* gEngine; // the selected profile, never NULL

@@ -85,6 +85,12 @@
     <string name="remove_library">"Remove from library"</string>
     <string name="delete_game">"Delete game and saves"</string>
     <string name="compat_check">"Compatibility check"</string>
+    <string name="compat_export">"Export diagnostics"</string>
+    <string name="compat_export_privacy">"Diagnostic exports omit personal paths, dialogue, saves and game resources by default."</string>
+    <string name="compat_export_write_failed">"Could not open the diagnostic file for writing"</string>
+    <string name="compat_export_done">"Diagnostics exported"</string>
+    <string name="compat_export_failed">"Could not export diagnostics. Please try again."</string>
+    <string name="compat_export_result_missing">"The compatibility result is no longer available. Reopen the compatibility check to export diagnostics."</string>
     <string name="process_patch">"Process translation patch"</string>
     <string name="image_picker_failed">"Could not open the image picker"</string>
     <string name="delete_game_exit">"Exit the running game before removing it"</string>
@@ -265,7 +271,7 @@
     <string name="patch_not_needed">"No translation files need extraction."</string>
     <string name="patch_progress">"Extracting translation files: %1$d / %2$d"</string>
     <string name="compat_not_complete">"Check not completed"</string>
-    <string name="compat_findings">"Missing or unsupported instruction types: %1$d"</string>
+    <string name="compat_findings">"Compatibility warnings: %1$d"</string>
     <string name="compat_partial">"Partial check"</string>
     <string name="compat_pass">"No missing instructions found in the static check"</string>
     <string name="compat_recheck">"Compatibility: Recheck needed"</string>
@@ -316,4 +322,14 @@
     <string name="patch_check_conflict">"Conflicting file path %1$s. Keep one file for each path."</string>
     <string name="patch_check_import">"Cannot read or stage the patch (%1$s). Check the archive and available storage."</string>
     <string name="compat_container_unreadable">Unreadable entries in the source archive: %1$d.</string>
+    <string name="shelf_title">Visual novel library</string>
+    <string name="last_played">Last played</string>
+    <string name="compat_candidates">"Possible profiles from %1$d scripts (OpenBGI Android, unconfirmed)\n%2$s"</string>
+    <string name="compat_preferred">"Try first based on script operands: %1$s"</string>
+    <string name="compat_mode_mismatch">"A display mode may exceed the range of this profile"</string>
+    <string name="compat_probe_source">"Analysis: %1$s · selection: %2$s"</string>
+    <string name="compat_probe_outcome">"Profile evidence: %1$s"</string>
+    <string name="compat_probe_diagnostics">"Analysis failures: %1$d · read failures: %2$d · budget skips: %3$d · invalid reports: %4$d · omitted evidence: %5$d"</string>
+    <string name="compat_probe_reason">"%1$s: structural matches %2$d · display conflicts %3$d · valid code reads %4$d · preferred %5$s"</string>
+    <string name="compat_probe_evidence">"%1$s · %2$s · %3$s @ $%4$08X · opcode $%5$04X · %6$s · value $%7$08X · parameter %8$d · confidence %9$d"</string>
 </resources>

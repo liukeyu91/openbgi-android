@@ -264,7 +264,7 @@
     <string name="patch_not_needed">"추출이 필요한 번역 파일이 없습니다."</string>
     <string name="patch_progress">"번역 파일 추출 중: %1$d / %2$d"</string>
     <string name="compat_not_complete">"검사를 완료하지 못했습니다."</string>
-    <string name="compat_findings">"누락되었거나 지원되지 않는 명령 유형: %1$d개"</string>
+    <string name="compat_findings">"호환성 주의 사항: %1$d개"</string>
     <string name="compat_partial">"일부만 검사함"</string>
     <string name="compat_pass">"누락된 명령을 찾지 못했습니다."</string>
     <string name="compat_recheck">"호환성: 재검사 필요"</string>
@@ -298,4 +298,9 @@
     <string name="patch_check_warning">"경고"</string>
     <string name="patch_check_reject">"패치 거부됨"</string>
     <string name="compat_container_unreadable">원본 아카이브에서 읽을 수 없는 항목: %1$d개.</string>
+    <string name="shelf_title">비주얼 노벨 서재</string>
+    <string name="last_played">최근 플레이</string>
+    <string name="compat_candidates">"스크립트 %1$d개로 추정한 후보 (OpenBGI Android, 미확인)\n%2$s"</string>
+    <string name="compat_preferred">"인수 기준 우선 후보: %1$s"</string>
+    <string name="compat_mode_mismatch">"이 버전에서 지원하지 않는 화면 모드를 사용할 수 있습니다"</string>
 </resources>

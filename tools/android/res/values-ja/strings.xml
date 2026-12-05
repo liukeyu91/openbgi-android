@@ -264,7 +264,7 @@
     <string name="patch_not_needed">"展開が必要な翻訳リソースはありません。"</string>
     <string name="patch_progress">"翻訳リソースを展開中：%1$d / %2$d"</string>
     <string name="compat_not_complete">"チェック未完了"</string>
-    <string name="compat_findings">"未実装または非対応の命令：%1$d 種類"</string>
+    <string name="compat_findings">"互換性の注意点：%1$d 件"</string>
     <string name="compat_partial">"一部のみチェック済み"</string>
     <string name="compat_pass">"静的チェックで未実装の命令は見つかりませんでした"</string>
     <string name="compat_recheck">"互換性：再チェックが必要"</string>
@@ -298,4 +298,9 @@
     <string name="patch_check_warning">"警告"</string>
     <string name="patch_check_reject">"パッチの適用不可"</string>
     <string name="compat_container_unreadable">元のアーカイブに読み込めない項目が %1$d 件あります。</string>
+    <string name="shelf_title">ノベルライブラリ</string>
+    <string name="last_played">最近プレイ</string>
+    <string name="compat_candidates">"%1$d 本のスクリプトから推定した候補（OpenBGI Android、未確認）\n%2$s"</string>
+    <string name="compat_preferred">"引数から推定した優先候補：%1$s"</string>
+    <string name="compat_mode_mismatch">"このバージョンで使えない画面モードが指定される可能性があります"</string>
 </resources>

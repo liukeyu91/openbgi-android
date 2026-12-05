@@ -318,7 +318,7 @@ int OsPosix_BaseHidden(const char* native)
 
 const char* OsPosix_DiscDirectory(const char* native)
 {
-	if(!Disc_Mounted())
+	if(!OsPosix_DiscMounted())
 		return NULL;
 	const char* relative = GameRelative(native);
 	return relative && !strcmp(relative, ".") ? "" : relative;
@@ -326,7 +326,7 @@ const char* OsPosix_DiscDirectory(const char* native)
 
 const VolEntry_t* OsPosix_DiscPath(const char* native, int localized)
 {
-	if(!Disc_Mounted() || !native[0] || OsPosix_BaseHidden(native))
+	if(!OsPosix_DiscMounted() || !native[0] || OsPosix_BaseHidden(native))
 		return NULL;
 	const char* relative = GameRelative(native);
 	const VolEntry_t* entry = Disc_Find(relative);

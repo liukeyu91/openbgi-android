@@ -16,6 +16,7 @@
 #include "bgi/error.h"
 #include "bgi/msg.h"
 #include "bgi/gfx/bmpops.h"
+#include "bgi/snd/wavemaster.h"
 
 // format the message `fmt` with the offending value `v` and raise it on thread `t`
 #define CHECK_ERROR(t, fmt, v)     \
@@ -26,9 +27,9 @@
 		ScriptError(msg_, (t));    \
 	} while(0)
 
-void CheckSeSlot(uint32_t slot, Thread_t* t) // 0.. 63: a sound-effect slot
+void CheckSeSlot(uint32_t slot, Thread_t* t) // 0.. Wm_SeSlotCount() - 1: a sound-effect slot
 {
-	if(slot >= (gEngine->seSlots == 128 ? 128u : 64u))
+	if(slot >= (uint32_t)Wm_SeSlotCount())
 		CHECK_ERROR(t, MSG_BAD_SE_SLOT, (int)slot);
 }
 

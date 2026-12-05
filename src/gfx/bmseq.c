@@ -214,6 +214,8 @@ uint32_t BmSeq_Decode(int bmpNo, int32_t no, uint32_t frame)
 		}
 		return 0x8000000au;
 	}
+	// A failed decode may already have written part of the frame.
+	BmpMgr_MarkChanged(gBmpMgr, bmpNo);
 	if(!(s->data->view.file.h != OS_INVALID_FILE ? DecodeStream(s->data, frame, &b)
 	    : BfMovie_DecodeFrame(h, s->data->size, frame, b.pixels, b.pitch)))
 		return 0x80000008u; // (the pool's "decode failed")

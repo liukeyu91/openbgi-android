@@ -35,6 +35,25 @@ static int OpenDiscEntry(OsFile_t* f)
 	return 1;
 }
 
+int OsPosix_PrepareDiscPath(const char* path, OsDiscRead_t** pending)
+{
+	char native[PATH_MAX];
+	struct stat st;
+	*pending = NULL;
+	if(!OsPosix_DiscMounted())
+		return 0;
+	OsPosix_ReadPath(path, native, sizeof native);
+	if(stat(native, &st) == 0)
+		return !S_ISDIR(st.st_mode);
+	if(errno != ENOENT && errno != ENOTDIR)
+		return 0;
+	const VolEntry_t* entry = OsPosix_DiscPath(native, 1);
+	if(!entry || entry->isDir || !entry->readable || entry->size > UINT32_MAX)
+		return 0;
+	*pending = Disc_Prepare(entry);
+	return 1;
+}
+
 // fopen "rb" of the converted path; NULL when it cannot be opened or is a directory (as CreateFile)
 OsFile_t* OS_FileOpenRead(const char* path)
 {
@@ -144,6 +163,27 @@ uint32_t OS_FileSize(OsFile_t* f)
 		return 0;
 	return (uint32_t)st.st_size;
 }
+
+#ifndef BGI_WASM
+int OsPosix_FileStamp(OsFile_t* f, OsFileStamp_t* stamp)
+{
+	uint64_t inflatedId = f->f ? 0 : Disc_InflatedId(&f->disc);
+	if(inflatedId)
+	{
+		*stamp = (OsFileStamp_t){.size = f->disc.size, .inflatedId = inflatedId};
+		return 1;
+	}
+	struct stat st;
+	int fd = f->f ? fileno(f->f) : f->disc.fd;
+	if(fd < 0 || fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || !st.st_ino)
+		return 0;
+	*stamp = (OsFileStamp_t){.device = (uint64_t)st.st_dev, .inode = (uint64_t)st.st_ino,
+		.size = (uint64_t)st.st_size, .offset = f->f ? 0 : f->disc.offset,
+		.modifiedSec = st.st_mtim.tv_sec, .modifiedNs = st.st_mtim.tv_nsec,
+		.changedSec = st.st_ctim.tv_sec, .changedNs = st.st_ctim.tv_nsec};
+	return 1;
+}
+#endif
 
 // FILETIME (100 ns units since 1601) <-> time_t: the seconds between the two epochs
 #define FILETIME_EPOCH_DIFF 11644473600ull

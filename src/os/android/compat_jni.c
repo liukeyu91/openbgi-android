@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 #include <jni.h>
+#include <limits.h>
 #include "bgi/compat.h"
 #include "bgi/version.h"
 #include "bgi/os_posix.h"
@@ -88,7 +89,8 @@ JNIEXPORT jintArray JNICALL Java_org_openbgi_port_NativeProgramInspector_inspect
 	JNIEnv* env,jclass type,jbyteArray program)
 {
 	CompatResult_t result;
-	jint values[5+COMPAT_MAX_ISSUES*3]={0};
+	/* old five fields + issues + codeReads + four v2 fields + evidence rows */
+	jint values[10+COMPAT_MAX_ISSUES*3+COMPAT_MAX_EVIDENCE*6]={0};
 	jbyte* data;
 	jsize size;
 	jintArray output;
@@ -102,12 +104,43 @@ JNIEXPORT jintArray JNICALL Java_org_openbgi_port_NativeProgramInspector_inspect
 	values[0]=Compat_CheckProgram((const uint8_t*)data,(uint32_t)size,&result);
 	(*env)->ReleaseByteArrayElements(env,program,data,JNI_ABORT);
 	if(values[0]) {
+		/* Validate counts before arithmetic/indexing or narrowing to Java ints.
+		 * Evidence value is an unsigned 32-bit payload (including pointer bits). */
+		if(result.count < 0 || result.count > COMPAT_MAX_ISSUES ||
+			result.evidenceCount > COMPAT_MAX_EVIDENCE || result.evidenceCount > result.evidenceTotal ||
+			result.instructions > INT_MAX || result.problems > INT_MAX || result.total > INT_MAX ||
+			result.codeReads > INT_MAX || result.evidenceTotal > INT_MAX ||
+			(size_t)result.count > (BGI_COUNTOF(values) - 10) / 3 ||
+			(size_t)result.evidenceCount > (BGI_COUNTOF(values) - 10 - (size_t)result.count * 3) / 6)
+			return NULL;
+		for(i=0;i<result.count;++i)
+			if(result.issues[i].opcode > INT_MAX || result.issues[i].offset > INT_MAX) return NULL;
+		for(i=0;i<(int)result.evidenceCount;++i) {
+			const CompatEvidence_t* e=&result.evidence[i];
+			if(e->kind > INT_MAX || e->opcode > INT_MAX || e->offset > INT_MAX ||
+				e->aux > INT_MAX || e->confidence > INT_MAX) return NULL;
+		}
 		values[1]=(jint)result.instructions;values[2]=(jint)result.problems;
 		values[3]=(jint)result.total;values[4]=result.count;
 		for(i=0;i<result.count;++i) {
 			values[count++]=(jint)result.issues[i].opcode;
 			values[count++]=(jint)result.issues[i].offset;
 			values[count++]=result.issues[i].kind;
+		}
+		values[count++]=(jint)result.codeReads;
+		values[count++]=(jint)COMPAT_EVIDENCE_MAGIC;
+		values[count++]=(jint)COMPAT_EVIDENCE_VERSION;
+		values[count++]=(jint)result.evidenceTotal;
+		values[count++]=(jint)result.evidenceCount;
+		for(i=0;i<(int)result.evidenceCount;++i) {
+			const CompatEvidence_t* e=&result.evidence[i];
+			values[count++]=(jint)e->kind;
+			values[count++]=(jint)e->opcode;
+			values[count++]=(jint)e->offset;
+			/* Preserve all raw uint32_t bits without an out-of-range signed cast. */
+			values[count++]=e->value <= INT_MAX ? (jint)e->value : -1 - (jint)(UINT32_MAX - e->value);
+			values[count++]=(jint)e->aux;
+			values[count++]=(jint)e->confidence;
 		}
 	}
 	output=(*env)->NewIntArray(env,count);

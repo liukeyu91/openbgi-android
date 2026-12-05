@@ -31,6 +31,9 @@
 #include "bgi/strutil.h"
 #include "bgi/gfx/bmpops.h"
 #include "bgi/gfx/bmseq.h"
+#if defined(BGI_POSIX) && !defined(BGI_WASM)
+#include "bgi/os_posix.h"
+#endif
 
 typedef struct WaitLoader // 0x238 bytes
 {
@@ -41,7 +44,10 @@ typedef struct WaitLoader // 0x238 bytes
 	uint32_t status;  // loader status: 0 pending, -1 failed, else the size in bytes
 	int useCache;     // the file cache is consulted / fed
 	int cacheHit;     // the lookup succeeded (nothing was queued)
-	BitmapJob_t* bitmapJob; // owned; joined before buf can be freed
+	BitmapJob_t* bitmapJob; // counted reference to a background read
+#if defined(BGI_POSIX) && !defined(BGI_WASM)
+	OsDiscRead_t* discRead;
+#endif
 } WaitLoader_t;
 
 typedef struct WaitBmpLoad // 0x23c bytes
@@ -74,6 +80,9 @@ static void WaitLoader_Init(WaitLoader_t* w, Thread_t* t, const char* arc, const
 {
 	WaitCounted_Ctor(&w->w, t);
 	w->bitmapJob = NULL;
+#if defined(BGI_POSIX) && !defined(BGI_WASM)
+	w->discRead = NULL;
+#endif
 	w->buf = NULL;
 	if(!name)
 		ScriptError(MSG_LOAD_NULL_NAME, t);
@@ -90,13 +99,20 @@ static void WaitLoader_Init(WaitLoader_t* w, Thread_t* t, const char* arc, const
 }
 
 // Satisfy the read from cache or queue it with the loader thread.
-static void WaitLoader_Read(WaitLoader_t* w, int useCache, int bitmap)
+static void WaitLoader_Read(WaitLoader_t* w, int useCache, int bitmap, int prepare)
 {
 	w->useCache = useCache && gFileCache != NULL;
 	uint32_t bytes = 0;
 	w->cacheHit = w->useCache && FileCache_Lookup(gFileCache, NULL, &bytes, ARC_ARG(w), w->name);
 	w->status=0;
-	if(!w->cacheHit && bitmap && (w->bitmapJob=Loader_StartBitmap(&w->buf,ARC_ARG(w),w->name))!=NULL)
+#if defined(BGI_POSIX) && !defined(BGI_WASM)
+	if(!w->cacheHit && bitmap && prepare &&
+		(w->discRead = LoadFile_PrepareBitmapView(ARC_ARG(w), w->name)))
+		return;
+#else
+	BGI_UNUSED(prepare);
+#endif
+	if(!w->cacheHit && bitmap && (w->bitmapJob=Loader_StartBitmap(ARC_ARG(w),w->name))!=NULL)
 		return;
 	if(w->cacheHit)
 	{
@@ -111,6 +127,9 @@ static void WaitLoader_Read(WaitLoader_t* w, int useCache, int bitmap)
 
 static void WaitLoader_Dtor(WaitLoader_t* w)
 {
+#if defined(BGI_POSIX) && !defined(BGI_WASM)
+	OsPosix_ReleaseDiscRead(w->discRead);
+#endif
 	Loader_DestroyBitmap(w->bitmapJob);
 	BGI_Free(w->buf);
 	WaitCount_Dec();
@@ -124,10 +143,20 @@ static void WaitLoader_Dtor(WaitLoader_t* w)
 static int WaitLoader_Poll(Wait_t* base)
 {
 	WaitLoader_t* w = (WaitLoader_t*)base;
-	if(!w->buf)
-		return -1;
 	Wait_Tick(base);
-	if(w->bitmapJob && !Loader_PollBitmap(w->bitmapJob,&w->status))
+#if defined(BGI_POSIX) && !defined(BGI_WASM)
+	if(w->discRead)
+	{
+		if(!OsPosix_DiscReadReady(w->discRead))
+			return 0;
+		WaitLoader_Read(w, w->useCache, 1, 0);
+		OsPosix_ReleaseDiscRead(w->discRead);
+		w->discRead = NULL;
+	}
+#endif
+	if(!w->buf && !w->bitmapJob)
+		return -1;
+	if(w->bitmapJob && !Loader_PollBitmap(w->bitmapJob,&w->buf,&w->status))
 		return 0;
 	if(w->status == 0)
 		return 0;
@@ -200,7 +229,7 @@ Wait_t* WaitBmpLoad_New(Thread_t* t, int bmpNo, const char* arc, const char* nam
 {
 	WaitBmpLoad_t* w = (WaitBmpLoad_t*)BGI_Alloc(sizeof *w);
 	WaitLoader_Init(&w->l, t, arc, name);
-	WaitLoader_Read(&w->l, 1, 1);
+	WaitLoader_Read(&w->l, 1, 1, 1);
 	w->l.w.vt = &WaitBmpLoad_Vtbl.base;
 	w->bmpNo = bmpNo;
 	return &w->l.w;
@@ -210,7 +239,20 @@ static int WaitBmpPreload_Poll(Wait_t* base)
 {
 	WaitLoader_t* w = (WaitLoader_t*)base;
 	Wait_Tick(base);
-	if(!Loader_PollBitmap(w->bitmapJob, &w->status))
+#if defined(BGI_POSIX) && !defined(BGI_WASM)
+	if(w->discRead)
+	{
+		const char* arc = *w->arc ? w->arc : NULL;
+		if(!OsPosix_DiscReadReady(w->discRead))
+			return 0;
+		w->bitmapJob = Loader_StartBitmap(arc, w->name);
+		if(!w->bitmapJob)
+			w->status = Loader_CheckBitmapPreload(arc, w->name) ? 1 : 0xffffffffu;
+		OsPosix_ReleaseDiscRead(w->discRead);
+		w->discRead = NULL;
+	}
+#endif
+	if(w->bitmapJob && !Loader_PollBitmap(w->bitmapJob, NULL, &w->status))
 		return 0;
 	if(w->status == 0xffffffffu)
 	{
@@ -226,16 +268,22 @@ static const WaitVtbl_t WaitBmpPreload_Vtbl = {
 
 Wait_t* WaitBmpPreload_New(Thread_t* t, const char* arc, const char* name)
 {
-	uint8_t* buf;
-	BitmapJob_t* job = Loader_StartBitmap(&buf, arc, name);
+	BitmapJob_t* job = NULL;
 	WaitLoader_t* w;
-	if(!job)
+#if defined(BGI_POSIX) && !defined(BGI_WASM)
+	OsDiscRead_t* discRead = LoadFile_PrepareBitmapView(arc, name);
+	if(!discRead && !(job = Loader_StartBitmap(arc, name)))
+#else
+	if(!(job = Loader_StartBitmap(arc, name)))
+#endif
 		return NULL;
 	w = BGI_Alloc(sizeof *w);
 	WaitLoader_Init(w, t, arc, name);
 	w->w.vt = &WaitBmpPreload_Vtbl;
 	w->bitmapJob = job;
-	w->buf = buf;
+#if defined(BGI_POSIX) && !defined(BGI_WASM)
+	w->discRead = discRead;
+#endif
 	return &w->w;
 }
 
@@ -293,7 +341,7 @@ Wait_t* WaitSeLoad_New(Thread_t* t, int slot, const char* arc, const char* name,
 {
 	WaitSeLoad_t* w = (WaitSeLoad_t*)BGI_Alloc(sizeof *w);
 	WaitLoader_Init(&w->l, t, arc, name);
-	WaitLoader_Read(&w->l, 0, 0);
+	WaitLoader_Read(&w->l, 0, 0, 0);
 	w->l.w.vt = &WaitSeLoad_Vtbl.base;
 	w->slot = slot;
 	w->fadeInMs = fadeInMs;
@@ -416,7 +464,7 @@ static int WaitSeqLoad_Poll(Wait_t* base)
 			w->result = 0;
 			return 1;
 		}
-		WaitLoader_Read(&w->l, 1, 0);
+		WaitLoader_Read(&w->l, 1, 0, 0);
 	}
 	return WaitLoader_Poll(base);
 }
@@ -436,7 +484,7 @@ Wait_t* WaitSeqLoad_New(Thread_t* t, const char* arc, const char* name, int32_t*
 	w->result = 1;
 	w->streamed = streamed;
 	if(!streamed)
-		WaitLoader_Read(&w->l, 1, 0);
+		WaitLoader_Read(&w->l, 1, 0, 0);
 	return &w->l.w;
 }
 

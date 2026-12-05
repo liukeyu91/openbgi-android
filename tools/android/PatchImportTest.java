@@ -93,6 +93,11 @@ public final class PatchImportTest {
             check(Files.readString(updates.toPath().resolve("intro")).equals("user supplement"),"Update preserves manual supplemental translation");
             File cpkOnly=game(base,"cpk");byte[][] pair=PatchCpkTest.fixture("intro",translated,false,0);Files.write(cpkOnly.toPath().resolve("toy.cpk"),pair[0]);Files.write(cpkOnly.toPath().resolve("toy.key"),pair[1]);
             check(run(cpkOnly).resources==1&&Arrays.equals(Files.readAllBytes(cpkOnly.toPath().resolve("intro")),translated),"CPK import path");
+            File transformedCpk=game(base,"transformed-cpk");pair=PatchCpkTest.fixture("intro",translated,false,0,true);
+            Files.write(transformedCpk.toPath().resolve("renamed.cpk"),pair[0]);Files.write(transformedCpk.toPath().resolve("renamed.key"),pair[1]);
+            check(run(transformedCpk).resources==1&&Arrays.equals(Files.readAllBytes(transformedCpk.toPath().resolve("intro")),translated),"Transformed CPK generic key-magic import path");
+            File truncatedCpk=game(base,"truncated-cpk");Files.write(truncatedCpk.toPath().resolve("toy.cpk"),pair[0]);Files.write(truncatedCpk.toPath().resolve("toy.key"),Arrays.copyOf(pair[1],40));
+            reject(()->run(truncatedCpk));check(!new File(truncatedCpk,"intro").exists(),"Recognized malformed key is not silently ignored");
             File unrelated=game(base,"unrelated");Files.write(unrelated.toPath().resolve("movie.cpk"),text("a different container"));
             check(run(unrelated).resources==0,"Unknown CPK without this format's key does not break ordinary imports");
             File bad=game(base,"bad");Files.write(bad.toPath().resolve("broken.pck"),Arrays.copyOf(bundle,80));reject(()->run(bad));check(!new File(bad,"intro").exists(),"Malformed container rollback");

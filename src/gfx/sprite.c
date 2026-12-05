@@ -673,7 +673,7 @@ static int Sprite_GetParam(DispObj_t* o, int no, int32_t* out)
 	switch(no)
 	{
 		case 0x10:
-			if(gEngine->screenModes != 16)
+			if(!gEngine->spriteBitmapQuery)
 				return DispObj_GetParam(o, no, out);
 			out[0] = s->bmp1;
 			return 0;

@@ -11,7 +11,7 @@ public final class ProgramCompatibilityTest {
     static byte[] program(int opcode){
         byte[] file=new byte[18];EncodingProbeTest.put(file,0,16);EncodingProbeTest.put(file,4,2);file[16]=(byte)opcode;file[17]=0x17;return file;
     }
-    static final class Analyzer implements ProgramCompatibility.Analyzer {
+    static class Analyzer implements ProgramCompatibility.Analyzer {
         String table,preference;byte[] boot;int analyzed;
         public String select(String table,String preference,byte[] boot){
             this.table=table;this.preference=preference;this.boot=boot;
@@ -56,6 +56,179 @@ public final class ProgramCompatibilityTest {
             }
             check(ProgramCompatibility.cachedSummary(game,game,"auto","test").status==ProgramCompatibility.Status.RECHECK);
         }
+    }
+
+    static void candidateTests(Path root)throws Exception {
+        Path game=Files.createDirectory(root.resolve("unknown"));
+        Files.write(game.resolve("ipl._bp"),program(0x17));
+        class Probe extends Analyzer {
+            boolean common;int hint;
+            public String select(String table,String name,byte[] data){
+                preference=name;
+                return name.equals("auto")?null:name;
+            }
+            public int[] analyze(byte[] data){
+                if(data[16]==0x21)return new int[]{0,0,0,0,0};
+                if(data[16]==0x22)return preference.equals("1.616")?new int[]{1,2,0,0,0}:new int[]{0,0,0,0,0};
+                if(hint==1 && preference.equals("1.616"))return new int[]{1,2,0,1,1,0x8060,0,4};
+                if(hint==2 && preference.equals("1.636"))return new int[]{1,2,0,0,0,1};
+                if(common)return new int[]{1,2,0,0,0};
+                if(preference.equals("1.636"))return super.analyze(data);
+                if(preference.equals("1.616") && data[16]==0x17)return new int[]{1,2,0,1,1,0x81e0,0,3};
+                if(preference.equals("1.680"))return new int[]{1,2,1,0,0};
+                return new int[]{1,2,0,1,1,0x9055,0,2};
+            }
+        }
+        Probe probe=new Probe();
+        ProgramCompatibility.Result r=scan(game,"auto",probe);
+        check(r.candidates.equals(Arrays.asList("1.616","1.636")) && r.profile.isEmpty());
+        check(r.samples==1 && r.status()==ProgramCompatibility.Status.INCOMPLETE);
+        for(int hint=1;hint<=2;hint++){
+            probe.hint=hint;
+            r=scan(game,"auto",probe);
+            check(r.preferred.equals(Collections.singletonList("1.636")));
+            check(r.candidates.equals(Arrays.asList("1.636","1.616")) && r.profile.isEmpty());
+        }
+        probe.hint=0;
+        Files.write(game.resolve("title._bp"),program(0x56));
+        r=scan(game,"auto",probe);
+        check(r.samples==2 && r.candidates.equals(Collections.singletonList("1.636")));
+        check(probe.preference.equals("1.636") && r.checked==2 && r.findings.size()==1);
+        check(r.status()==ProgramCompatibility.Status.FINDINGS);
+        Files.write(game.resolve("title._bp"),program(0x5d));
+        r=scan(game,"auto",probe);
+        check(r.checked==2 && r.status()==ProgramCompatibility.Status.PARTIAL);
+        check(GameSettings.load(game.toFile()).profile.equals("auto"));
+        check(scan(game,"1.616",probe).samples==0);
+        Path extra=game.resolve("extra._bp");
+        Files.write(extra,program(0x21));
+        r=scan(game,"auto",probe);
+        check(r.samples==2 && r.profile.equals("1.636") && r.skipped==1);
+        Files.write(extra,program(0x22));
+        r=scan(game,"auto",probe);
+        check(r.candidates.isEmpty() && r.profile.isEmpty());
+        Files.delete(extra);
+        probe.common=true;
+        check(scan(game,"auto",probe).candidates.isEmpty());
+        Files.delete(game.resolve("ipl._bp"));
+        check(scan(game,"auto",probe).samples==0);
+        Files.write(game.resolve("legacy.arc"),EncodingProbeTest.archive(new String[]{"ipl._bp"},
+            new byte[][]{program(0x17)},false));
+        check(scan(game,"auto",new Analyzer()).profile.equals("1.636"));
+        for(int i=0;i<40;i++)Files.write(game.resolve("extra"+i+"._bp"),program(0x17));
+        check(scan(game,"auto",probe).samples==32);
+    }
+
+    static int[] v2(int reads,int total,int... rows){
+        int[] result=new int[10+rows.length];
+        result[0]=1;result[1]=2;result[5]=reads;result[6]=ProgramCompatibility.EVIDENCE_MAGIC;
+        result[7]=2;result[8]=total;result[9]=rows.length/6;
+        System.arraycopy(rows,0,result,10,rows.length);return result;
+    }
+    static void rejected(int[] report)throws Exception {
+        try{ProgramCompatibility.parseReport(report);throw new AssertionError("Malformed protocol accepted");}
+        catch(IOException expected){check(expected.getMessage().contains("协议"));}
+    }
+    static void evidenceTests(Path root)throws Exception {
+        check(ProgramCompatibility.parseReport(new int[]{1,2,0,0,0}).decodes());
+        check(ProgramCompatibility.parseReport(new int[]{1,2,0,0,0,1}).codeReads==1);
+        check(ProgramCompatibility.parseReport(new int[]{1,2,0,1,1,0x8060,0,4}).decodes());
+        rejected(null);rejected(new int[]{1,2,0,0});rejected(new int[]{1,2,0,0,-1});
+        rejected(new int[]{1,2,0,1,1});rejected(new int[]{1,2,0,1,1,0x17,0,5});
+        rejected(new int[]{1,2,0,0,0,-1});rejected(new int[]{1,2,0,0,0,0,12});
+        int[] unknown=v2(0,0);unknown[7]=3;rejected(unknown);
+        int[] badMagic=v2(0,0);badMagic[6]=0;rejected(badMagic);
+        rejected(Arrays.copyOf(v2(0,1,1,0x8060,0,1,4,1),15));
+        rejected(v2(0,0,1,0x8060,0,1,4,1));
+        rejected(v2(0,1,4,0x8060,0,1,4,1));
+        rejected(v2(0,1,2,0x803f,0,16,4,2));
+        rejected(v2(0,1,3,0x803f,-1,16,4,1));
+        rejected(v2(0,1,1,0x8060,0,1,4,2));
+        check(ProgramCompatibility.parseReport(v2(1,3,1,0x8060,0,1,4,1,2,0x803f,1,16,4,2,3,0x803f,2,-1,4,1)).decodes());
+        Path manual=Files.createDirectory(root.resolve("evidence-manual"));
+        Files.write(manual.resolve("ipl._bp"),program(0x17));
+        Analyzer evidenceAnalyzer=new Analyzer(){public int[] analyze(byte[] data){
+            return v2(1,3,1,0x8060,0,1,4,1,2,0x803f,1,16,4,2,3,0x803f,2,-1,4,1);
+        }};
+        ProgramCompatibility.Result result=scan(manual,"1.616",evidenceAnalyzer);
+        check(result.selectionSource.equals("manual") && result.outcome==ProgramCompatibility.ProbeOutcome.NOT_RUN);
+        check(result.evidenceTotal==3 && result.evidence.size()==3 && result.evidenceTruncated==0);
+        ProgramCompatibility.Evidence evidence=result.evidence.get(1);
+        check(evidence.analyzer.equals("openbgi-android/static") && evidence.profile.equals("1.616") && evidence.candidate.equals("1.616"));
+        check(evidence.source.equals("ipl._bp") && evidence.logicalName.equals("ipl._bp") && evidence.phase.equals("fullscan"));
+        check(evidence.sha256.matches("[0-9a-f]{64}") && evidence.offset==1 && evidence.opcode==0x803f && evidence.width==4 && evidence.confidence==2);
+        check(result.evidence.get(0).capability.equals("conditional-display-mask") && result.evidence.get(2).capability.equals("out-of-range-code-read"));
+        Analyzer malformed=new Analyzer(){public int[] analyze(byte[] data){return new int[]{1,2,0,0,0,0,12};}};
+        result=scan(manual,"1.616",malformed);
+        check(result.protocolErrors==1 && result.checked==0 && result.skipped==1 && result.limited && !result.protocolDiagnostics.isEmpty());
+        check(result.readFailures==0 && result.status()==ProgramCompatibility.Status.PARTIAL);
+        Analyzer truncated=new Analyzer(){public int[] analyze(byte[] data){return v2(0,1000,1,0x8060,0,1,4,1);}};
+        result=scan(manual,"1.616",truncated);
+        check(result.checked==1 && result.evidence.size()==1 && result.evidenceTotal==1000 && result.evidenceTruncated==999 && result.limited);
+        int[] manyRows=new int[128*6];
+        for(int i=0;i<128;i++){int at=i*6;manyRows[at]=1;manyRows[at+1]=0x8060;manyRows[at+2]=i;manyRows[at+3]=1;manyRows[at+4]=4;manyRows[at+5]=1;}
+        final int[] many=v2(0,200,manyRows);
+        Files.write(manual.resolve("second._bp"),program(0x17));
+        result=scan(manual,"1.616",new Analyzer(){public int[] analyze(byte[] data){return many;}});
+        check(result.checked==2 && result.evidence.size()==128 && result.evidenceTotal==400 && result.evidenceTruncated==272 && result.limited);
+        Files.delete(manual.resolve("second._bp"));
+        class Probe extends Analyzer {
+            int mode;
+            public String select(String table,String name,byte[] bytes){preference=name;return name.equals("auto")?null:name;}
+            public int[] analyze(byte[] data){
+                if(mode==0)return new int[]{0,0,0,0,0};
+                if(mode==1)return new int[]{1,2,0,0,0};
+                boolean selected=mode==6 || preference.equals("1.616") || preference.equals("1.636");
+                if(mode==3)selected=preference.equals(data[16]==0x17?"1.616":"1.636");
+                if(mode==7)selected=preference.equals("1.636");
+                if(mode==8 && preference.equals("1.616"))return new int[]{1,2,0,1,1,0x8060,0,4};
+                if(!selected)return new int[]{1,2,0,1,1,0x9055,0,2};
+                if(mode==4 && preference.equals("1.636"))return v2(1,1,2,0x803f,0,16,4,2);
+                if(mode==5 && preference.equals("1.636"))return v2(0,1,3,0x803f,0,-1,4,1);
+                return v2(0,1,1,0x8060,0,1,4,1);
+            }
+        }
+        Probe probe=new Probe();
+        result=scan(manual,"auto",probe);
+        check(result.outcome==ProgramCompatibility.ProbeOutcome.ALL_FAILED && result.samples==0 && result.candidates.isEmpty() && result.failedAnalyses>0);
+        probe.mode=1;result=scan(manual,"auto",probe);
+        check(result.outcome==ProgramCompatibility.ProbeOutcome.NO_EVIDENCE && result.candidates.isEmpty());
+        probe.mode=2;result=scan(manual,"auto",probe);
+        check(result.outcome==ProgramCompatibility.ProbeOutcome.TIED && result.candidates.equals(Arrays.asList("1.616","1.636")));
+        check(result.candidateReasons.stream().filter(x->x.candidate).allMatch(x->x.structuralMatches==1 && x.validCodeReads==0));
+        probe.mode=7;result=scan(manual,"auto",probe);
+        check(result.outcome==ProgramCompatibility.ProbeOutcome.UNIQUE && result.profile.equals("1.636") && result.selectionSource.equals("script-probe"));
+        probe.mode=8;result=scan(manual,"auto",probe);
+        check(result.preferred.equals(Collections.singletonList("1.636")) && result.candidateReasons.stream().anyMatch(x->x.profile.equals("1.616") && x.modeMismatch==1));
+        probe.mode=5;result=scan(manual,"auto",probe);
+        check(result.preferred.isEmpty() && result.candidates.equals(Arrays.asList("1.616","1.636")));
+        probe.mode=4;result=scan(manual,"auto",probe);
+        check(result.preferred.equals(Collections.singletonList("1.636")) && result.candidates.equals(Arrays.asList("1.636","1.616")));
+        check(result.candidateReasons.stream().anyMatch(x->x.profile.equals("1.636") && x.validCodeReads==1 && x.preferred));
+        String[] reversed=EngineProfiles.NAMES.clone();Collections.reverse(Arrays.asList(reversed));
+        ProgramCompatibility.Result shuffled;
+        try(ResourceLayers layers=ResourceLayers.of(manual.toFile(),manual.toFile())){
+            shuffled=ProgramCompatibility.scan(layers,"auto",probe,(d,n)->{},reversed);
+        }
+        check(result.candidates.equals(shuffled.candidates) && result.preferred.equals(shuffled.preferred) && result.outcome==shuffled.outcome);
+        check(result.evidence.size()==shuffled.evidence.size() && result.evidence.get(0).profile.equals(shuffled.evidence.get(0).profile));
+        Files.write(manual.resolve("title._bp"),program(0x56));probe.mode=3;
+        result=scan(manual,"auto",probe);
+        check(result.outcome==ProgramCompatibility.ProbeOutcome.CONFLICT && result.samples==2 && result.candidates.isEmpty());
+        Path one=Files.createDirectory(root.resolve("order-one")),two=Files.createDirectory(root.resolve("order-two"));
+        Files.write(one.resolve("system.arc"),EncodingProbeTest.archive(new String[]{"ipl._bp","z._bp","title._bp"},new byte[][]{program(0x17),program(0x56),program(0x56)},false));
+        Files.write(two.resolve("system.arc"),EncodingProbeTest.archive(new String[]{"title._bp","z._bp","ipl._bp"},new byte[][]{program(0x56),program(0x56),program(0x17)},false));
+        probe.mode=4;result=scan(one,"auto",probe);shuffled=scan(two,"auto",probe);
+        check(result.candidates.equals(shuffled.candidates) && result.samples==shuffled.samples && result.outcome==shuffled.outcome);
+        check(result.evidence.get(1).logicalName.equals(shuffled.evidence.get(1).logicalName) && result.evidence.get(1).sha256.equals(shuffled.evidence.get(1).sha256));
+        for(int i=0;i<40;i++)Files.write(manual.resolve("extra"+i+"._bp"),program(0x17));
+        probe.mode=6;
+        result=scan(manual,"auto",probe);
+        check(result.samples==32 && result.budgetSkips>0 && result.evidence.size()<=ProgramCompatibility.MAX_EVIDENCE);
+        check(result.evidenceTotal==result.evidence.size()+result.evidenceTruncated);
+        Path unreadable=Files.createDirectory(root.resolve("unreadable-probe"));Files.write(unreadable.resolve("ipl._bp"),new byte[]{1});
+        result=scan(unreadable,"auto",probe);
+        check(result.outcome==ProgramCompatibility.ProbeOutcome.UNREADABLE && result.readFailures==1);
     }
 
     static void tests(Path root)throws Exception {
@@ -119,7 +292,9 @@ public final class ProgramCompatibilityTest {
         check(result.profile.equals("1.616") && result.checked==2);
         ProgramCompatibility.save(config.toFile(),game.toFile(),"1.616","test",result,"Localized report");
         check(Files.isRegularFile(config.resolve(".openbgi/compatibility.properties")) && !Files.exists(config.resolve(".openbgi/compatibility.properties.tmp")));
+        candidateTests(root);
         containerTests(root);
+        evidenceTests(root);
         System.out.println("Program compatibility: "+checks+" checks passed");
     }
     public static void main(String[] args)throws Exception {

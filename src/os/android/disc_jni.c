@@ -30,7 +30,7 @@ JNIEXPORT jobjectArray JNICALL Java_org_openbgi_port_DiscImage_nativeEntries(
 	if(!image)return NULL;
 	path=(*env)->GetStringUTFChars(env,image,NULL);
 	if(!path)return NULL;
-	if(!Disc_Mounted() || strcmp(Disc_ImagePath(),path))
+	if(!OsPosix_DiscMounted() || strcmp(Disc_ImagePath(),path))
 		if(!OsPosix_MountDisc(path))
 		{
 			(*env)->ReleaseStringUTFChars(env,image,path);

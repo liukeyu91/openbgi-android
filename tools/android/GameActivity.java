@@ -31,11 +31,24 @@ import android.view.View;
 import android.view.WindowManager;
 import android.widget.Toast;
 import java.io.File;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.util.Properties;
+import java.util.UUID;
 
 /** A single session in :engine. Android UI never calls into the VM directly. */
 public final class GameActivity extends Activity implements SurfaceHolder.Callback, InputManager.InputDeviceListener {
     static { System.loadLibrary("openbgi"); }
     static final String UPSTREAM = "upstream";
+    static final String PLAN_TOKEN = "launchPlan", ENTRY_ID = "entryId";
+    private final Object preparationMonitor = new Object();
+    private volatile boolean destroyed;
+    private Thread preparationWorker;
+    private PreparedLaunch pendingLaunch;
     private boolean ready, resumed, focused, surfaceReady, framePosted;
     private SurfaceView surface;
     private GameSettings settings;
@@ -58,7 +71,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     private native void nativeInputResult(int serial, byte[][] values, int month, int day);
     private native void nativeDialogResult(int serial, int result);
     private native void nativeEditChanged(byte[] text, int revision, boolean ime);
-    private native boolean nativeCreate(String internal, String external, int scaleMode,long sessionEpoch,boolean upstream);
+    private native boolean nativeCreate(String internal, String external, int scaleMode,long sessionEpoch,boolean upstream,
+        String plannedProfile,String plannedEncoding,String plannedLanguage);
     private native void nativeFontFamily(String family);
     private native void nativeSurface(Surface surface);
     private native void nativeVsync();
@@ -100,38 +114,109 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         super.onCreate(state);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        File game=null,storage=null,data=null;
-        try {
-            game=GameSettings.activeGame(getFilesDir());
-            storage=DirectGame.resources(game);
-            if(game.getName().equals("external")){
-                File base=getExternalFilesDir(null);if(base==null)throw new java.io.IOException(getString(R.string.game_folder_unavailable));storage=new File(base,"game");
+        TextView loading=new TextView(this);
+        loading.setText("正在验证启动计划…");loading.setGravity(Gravity.CENTER);
+        setContentView(loading);
+        final String token=getIntent().getStringExtra(PLAN_TOKEN), entryId=getIntent().getStringExtra(ENTRY_ID);
+        final boolean upstream=BuildFeatures.DUAL_CORE && getIntent().getBooleanExtra(UPSTREAM,false);
+        preparationWorker=new Thread(()->prepareLaunch(token,entryId,upstream),"launch-plan-verification");
+        preparationWorker.start();
+    }
+    /** Locks belong to the worker until atomically handed to the UI (or destroyed). */
+    private static final class PreparedLaunch implements AutoCloseable {
+        File game,storage,data,external;
+        GameSettings settings;
+        LaunchPlan plan;
+        GameDataLock saveLock,patchLock;
+        public void close(){
+            if(saveLock!=null){saveLock.close();saveLock=null;}
+            if(patchLock!=null){patchLock.close();patchLock=null;}
+        }
+    }
+    private static IOException invalidPlan(){return new IOException("启动计划缺失或无效，请返回游戏库重新启动");}
+    private Properties readLaunchPlan(String token,String entryId)throws IOException {
+        if(token==null || !token.matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}") ||
+            !UUID.fromString(token).toString().equals(token) || entryId==null || !entryId.matches("[a-z0-9-]{1,79}"))throw invalidPlan();
+        File directory=new File(getFilesDir(),"launch-plans"), file=new File(directory,token+".properties");
+        if(Files.isSymbolicLink(directory.toPath()) || !Files.isRegularFile(file.toPath(),LinkOption.NOFOLLOW_LINKS) || file.length()>=65536)throw invalidPlan();
+        ByteArrayOutputStream bytes=new ByteArrayOutputStream();
+        try(InputStream in=Files.newInputStream(file.toPath(),LinkOption.NOFOLLOW_LINKS)){
+            byte[] buffer=new byte[4096];int n;
+            while((n=in.read(buffer))!=-1){if(bytes.size()+n>=65536)throw invalidPlan();bytes.write(buffer,0,n);}
+        }catch(IOException error){throw new IOException("无法读取启动计划，请返回游戏库重新启动",error);}
+        Properties saved=new Properties();
+        try{saved.load(new ByteArrayInputStream(bytes.toByteArray()));}
+        catch(IllegalArgumentException error){throw invalidPlan();}
+        if(!entryId.equals(saved.getProperty("entryId")))throw invalidPlan();
+        // Retain the file: Android recreation reuses the same Intent token.
+        return saved;
+    }
+    private void prepareLaunch(String token,String entryId,boolean upstream){
+        PreparedLaunch launch=new PreparedLaunch();boolean handedOff=false;
+        try{
+            Properties saved=readLaunchPlan(token,entryId);
+            launch.game=GameSettings.activeGame(getFilesDir());
+            if(!entryId.equals(launch.game.getName()))throw new IOException("启动计划不是当前游戏，请返回游戏库重新启动");
+            launch.external=getExternalFilesDir(null);
+            launch.storage=DirectGame.resources(launch.game);
+            if(launch.game.getName().equals("external")){
+                if(launch.external==null)throw new IOException(getString(R.string.game_folder_unavailable));
+                launch.storage=new File(launch.external,"game");
             }
-            if(DirectGame.linked(game)||ContainerGame.linked(game))saveLock=GameDataLock.acquire(game);
+            if(destroyed || Thread.currentThread().isInterrupted())return;
+            if(DirectGame.linked(launch.game)||ContainerGame.linked(launch.game))launch.saveLock=GameDataLock.acquire(launch.game);
             else {
-                if(!game.equals(storage))patchLock=GameDataLock.acquire(game);
-                saveLock=GameDataLock.acquire(storage);
+                if(!launch.game.equals(launch.storage))launch.patchLock=GameDataLock.acquire(launch.game);
+                launch.saveLock=GameDataLock.acquire(launch.storage);
             }
-            // The container is read-only: the writable layer lives beside the entry.
-            if(ContainerGame.linked(game)){
-                data=ContainerGame.data(game);
-                if(data==null)data=ContainerGame.data(game,null);
-            } else data=DirectGame.data(game,storage);
-            SaveRestore.recover(data);settings=TranslationRuntime.prepare(game,storage);
+            if(destroyed || Thread.currentThread().isInterrupted())return;
+            // Preserve recovery/translation preparation ordering and existing writable-layer semantics.
+            if(ContainerGame.linked(launch.game)){
+                launch.data=ContainerGame.data(launch.game);
+                if(launch.data==null)launch.data=ContainerGame.data(launch.game,null);
+            }else launch.data=DirectGame.data(launch.game,launch.storage);
+            SaveRestore.recover(launch.data);
+            launch.settings=TranslationRuntime.prepare(launch.game,launch.storage);
+            if(destroyed || Thread.currentThread().isInterrupted())return;
+            synchronized(NativeProgramInspector.class){
+                if(destroyed || Thread.currentThread().isInterrupted())return;
+                try(ResourceLayers layers=ResourceLayers.of(launch.game,launch.storage)){
+                    launch.plan=LaunchPlan.verify(layers,launch.settings,upstream,new NativeProgramInspector(),saved);
+                }
+            }
+            if(!entryId.equals(GameSettings.activeGame(getFilesDir()).getName()))throw new IOException("当前游戏已变化，请返回游戏库重新启动");
+            launch.settings.encoding=launch.plan.encoding;
+            launch.settings.archiveLanguage=launch.plan.archiveLanguage;
+            launch.settings.profile=launch.plan.profile; // In-memory logging/session values only; never persist.
+            synchronized(preparationMonitor){
+                if(destroyed || Thread.currentThread().isInterrupted())return;
+                pendingLaunch=launch;handedOff=true;
+            }
+            runOnUiThread(()->completeLaunch(launch,upstream));
+        }catch(IOException|RuntimeException error){
+            if(!destroyed){
+                CrashLogs.recordStartFailure(this,launch.game,error.getMessage());
+                runOnUiThread(()->{
+                    if(destroyed || isFinishing())return;
+                    Toast.makeText(this,error.getMessage(),Toast.LENGTH_LONG).show();engineFinished();
+                });
+            }
+        }finally{if(!handedOff)launch.close();}
+    }
+    private void completeLaunch(PreparedLaunch launch,boolean upstream){
+        synchronized(preparationMonitor){
+            if(pendingLaunch!=launch)return;
+            pendingLaunch=null;
+            if(destroyed || isFinishing()){launch.close();return;}
+            saveLock=launch.saveLock;launch.saveLock=null;
+            patchLock=launch.patchLock;launch.patchLock=null;
         }
-        catch(java.io.IOException error) {
-            CrashLogs.recordStartFailure(this,game,error.getMessage());
-            Toast.makeText(this,error.getMessage(),Toast.LENGTH_LONG).show();engineFinished();return;
-        }
-        if(!settings.encodingReady()) {
-            CrashLogs.recordStartFailure(this,game,getString(R.string.encoding_unset));
-            Toast.makeText(this,getString(R.string.encoding_unset),Toast.LENGTH_LONG).show();engineFinished();return;
-        }
-        boolean upstream=BuildFeatures.DUAL_CORE && getIntent().getBooleanExtra(UPSTREAM,false);
+        File game=launch.game,storage=launch.storage,data=launch.data,external=launch.external;
+        settings=launch.settings;
         long sessionEpoch=CrashLogs.beginSession(this,game,storage,data,settings,upstream);
         nativeFontFamily(settings.fontFamily);
-        File external = getExternalFilesDir(null);
-        ready = nativeCreate(getFilesDir().getAbsolutePath(), external == null ? "" : external.getAbsolutePath(), settings.scale,sessionEpoch,upstream);
+        ready = nativeCreate(getFilesDir().getAbsolutePath(), external == null ? "" : external.getAbsolutePath(), settings.scale,sessionEpoch,upstream,
+            launch.plan.profile,launch.plan.encoding,launch.plan.archiveLanguage);
         if(!ready) {
             CrashLogs.recordStartFailure(this,game,getString(R.string.engine_start_error));
             Toast.makeText(this, getString(R.string.engine_start_error), Toast.LENGTH_LONG).show();
@@ -186,6 +271,10 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         setContentView(root);
         surface.requestFocus();
         immersive();
+        // onResume may already have run while preparation was in the background.
+        if(resumed)audioFocus.resume();
+        stateChanged();
+        ui.removeCallbacks(audioCheck);if(ready && resumed)ui.postDelayed(audioCheck,1000);
     }
     private boolean handleTouch(MotionEvent e) {
         if(!ready || !resumed || !focused || audioFocus==null || !audioFocus.running())return true;
@@ -378,6 +467,12 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         super.onWindowFocusChanged(hasFocus); focused = hasFocus; stateChanged(); if(hasFocus) { immersive(); if(textInput != null) textInput.windowFocusGained(); }
     }
     @Override protected void onDestroy() {
+        synchronized(preparationMonitor){
+            destroyed=true;
+            if(preparationWorker!=null)preparationWorker.interrupt();
+            if(pendingLaunch!=null){pendingLaunch.close();pendingLaunch=null;}
+        }
+        // Do not join the worker or close its local locks while verification/recovery uses them.
         InitialTextRepairDialog.dismissAll(this);
         cancelInput();if(inputManager!=null)inputManager.unregisterInputDeviceListener(this);
         resumed = false; if(audioFocus != null) audioFocus.close();

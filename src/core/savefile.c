@@ -118,7 +118,10 @@ int SaveLoad(int slot)
 	uint8_t* s = (uint8_t*)BGI_Alloc(gGlobalMemSize + 0x40);
 	int r = SaveRead(s, slot);
 	if(r == 0)
+	{
 		memcpy(gGlobalMem, s + 0x40, gGlobalMemSize);
+		Loader_InvalidatePrefetch();
+	}
 	BGI_Free(s);
 	return r;
 }

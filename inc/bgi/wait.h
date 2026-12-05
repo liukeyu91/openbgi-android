@@ -85,6 +85,9 @@ void Wait_OnMessage(Wait_t* w, WaitMsg_t* m);                    // base does no
 void Wait_Notify(Wait_t* w, uint32_t a, uint32_t b, uint32_t c); // queue a notification
 int Wait_PopMsg(Wait_t* w, WaitMsg_t* out);                      // 1 and *out when one was queued
 int Wait_IsDirtyBase(Wait_t* w);                                 // vtable slot 3 of the base: the dirty flag
+#ifdef BGI_ANDROID
+uint32_t WaitSys_IdleTime(const Wait_t* w, uint32_t now, uint32_t maximum);
+#endif
 
 /* The name of a wait object's class ("WaitTimerKey", "WaitMenuBmp" ..), for
  * the debugger; the classes have no names in the original.  Each file with

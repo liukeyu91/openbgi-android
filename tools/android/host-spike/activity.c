@@ -164,8 +164,8 @@ static void Present(Host* h, const OpenBGI_Frame_t* frame)
     int64_t now = (int64_t)OsAndroid_MonotonicNs();
     if(now && now < h->renderRetryAt) return;
     Viewport_t visible;
-    int drawn = OsAndroid_Render(h->app->window, h->windowGeneration, pixels, width, height,
-        damage, h->scale, &visible);
+    int drawn = OsAndroid_RenderDamage(h->app->window, h->windowGeneration, pixels, width, height,
+        &damage, h->scale, &visible);
     h->redraw = drawn <= 0;
     h->renderRetryAt = drawn < 0 ? now + INT64_C(1000000000) : 0;
     if(drawn <= 0 || expose == OPENBGI_EXPOSE_BLACK) {

@@ -21149,6 +21149,19 @@ index 73a66d8..b05d01a 100644
 +	Fs_FindClose(h);
 +	return count;
 +}
+diff --git a/src/gfx/bitmap.c b/src/gfx/bitmap.c
+--- a/src/gfx/bitmap.c
++++ b/src/gfx/bitmap.c
+@@ -11,6 +11,6 @@
+ #include "bgi/gfx/bitmap.h"
+ #include "bgi/core.h"
+-
+-static const int gModeBytes[6] = {2, 4, 4, 1, 4, 4}; // bytes per pixel for the modes 0 .. 5; PM_VECDIST (6, 6-byte pixels) has no entry
+-
++
++static const int gModeBytes[] = {2, 4, 4, 1, 4, 4, [PM_VECDIST] = 6};
++
+ // ---- rectangles -----------------------------------------------------------
 diff --git a/src/gfx/background/layers.c b/src/gfx/background/layers.c
 index 21fff7b..ece4014 100644
 --- a/src/gfx/background/layers.c

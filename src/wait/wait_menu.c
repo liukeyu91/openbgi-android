@@ -609,7 +609,12 @@ static int WaitMenuSelect_Poll(Wait_t* base)
 	wasActive = w->active;
 	w->active = InputFocus_IsTop(WIN_KEY(w)) && MenuAllowed();
 	if(Wait_TimerExpired(base) || w->input || w->msgArrived || w->active != wasActive)
+	{
+#ifdef BGI_ANDROID
+		OsAndroid_UrgentPresent();
+#endif
 		done = MENU_VT(w)->update(w);
+	}
 	Wait_Flush(base);
 	if(!done && Wait_IsBlocking(base))
 		return 0;

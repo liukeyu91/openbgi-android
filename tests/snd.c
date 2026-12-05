@@ -193,6 +193,59 @@ static void TestPcm(void)
 	free(file);
 }
 
+// ---- pair format boundaries --------------------------------------------------
+
+/* Optional host instrumentation: link with --wrap=BGI_Free and
+ * --wrap=Vorbis_Open to observe ownership and the pre-decoder rejection. */
+#if defined(BGI_TEST_SND_BOUNDARIES)
+static WmSource_t* gPairSources[2];
+static unsigned gPairFreed, gPairDecoderCalls;
+void __real_BGI_Free(void* p);
+void __wrap_BGI_Free(void* p)
+{
+	for(int i = 0; i < 2; i++)
+		if(p && p == gPairSources[i])
+			gPairFreed |= 1u << i;
+	__real_BGI_Free(p);
+}
+int __real_Vorbis_Open(WmStream_t* s, int which);
+int __wrap_Vorbis_Open(WmStream_t* s, int which)
+{
+	if(gPairSources[0])
+		gPairDecoderCalls++;
+	return __real_Vorbis_Open(s, which);
+}
+#endif
+
+static void TestPairFormat(void)
+{
+	uint8_t intro[0x40], loop[0x40];
+	static const uint32_t formats[][2] = {{44100, 2}, {22050, 1}, {22050, 2}};
+	printf("pair format boundaries (synthetic headers, no Ogg payload)\n");
+	for(unsigned i = 0; i < sizeof formats / sizeof formats[0]; i++)
+	{
+		WmSource_t *a, *b;
+		WmStream_t* s;
+		int err = 0;
+		PutHeader(intro, 0, 16, 44100, 1, BW_CODEC_VORBIS);
+		PutHeader(loop, 0, 16, formats[i][0], formats[i][1], BW_CODEC_VORBIS);
+		a = WmSource_FromMemory(intro, sizeof intro);
+		b = WmSource_FromMemory(loop, sizeof loop);
+#if defined(BGI_TEST_SND_BOUNDARIES)
+		gPairSources[0] = a;
+		gPairSources[1] = b;
+		gPairFreed = gPairDecoderCalls = 0;
+#endif
+		s = WmStream_OpenPair(a, b, 1.0, &err);
+		CHECK(s == NULL && err == WM_STREAM_ERR_CODEC);
+#if defined(BGI_TEST_SND_BOUNDARIES)
+		CHECK(gPairFreed == 3 && gPairDecoderCalls == 0);
+		gPairSources[0] = gPairSources[1] = NULL;
+#endif
+		WmStream_Close(s);
+	}
+}
+
 // ---- codec 0: 4-bit ADPCM ------------------------------------------------------
 
 // an ADPCM decoder state, as the stream keeps one per channel
@@ -782,6 +835,7 @@ int main(void)
 {
 	OS_Init();
 	TestPcm();
+	TestPairFormat();
 	TestAdpcm4(1, 1000);
 	TestAdpcm4(1, 1001);
 	TestAdpcm4(2, 777);

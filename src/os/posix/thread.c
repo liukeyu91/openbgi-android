@@ -82,6 +82,54 @@ void OS_ThreadJoin(OsThread_t* t)
 	free(t);
 }
 
+// ---- events (a condition variable on this back end, for the compositor's pool)
+
+struct OsEvent
+{
+	pthread_cond_t c;
+};
+
+OsEvent_t* OS_EventCreate(void)
+{
+	OsEvent_t* e = (OsEvent_t*)malloc(sizeof *e);
+	if(!e)
+		return NULL;
+	if(pthread_cond_init(&e->c, NULL) != 0)
+	{
+		free(e);
+		return NULL;
+	}
+	return e;
+}
+
+void OS_EventDestroy(OsEvent_t* e)
+{
+	if(!e)
+		return;
+	pthread_cond_destroy(&e->c);
+	free(e);
+}
+
+void OS_EventSignal(OsEvent_t* e)
+{
+	if(e)
+		pthread_cond_signal(&e->c);
+}
+
+void OS_EventSignalAll(OsEvent_t* e)
+{
+	if(e)
+		pthread_cond_broadcast(&e->c);
+}
+
+/* The lock is recursive, and a waiter holds it once when it waits, so the one
+ * unlock pthread_cond_wait performs is the whole depth (see os.h). */
+void OS_EventWait(OsEvent_t* e, OsLock_t* l)
+{
+	if(e && l)
+		pthread_cond_wait(&e->c, &l->m);
+}
+
 // the processors online, at least 1
 int OS_CpuCount(void)
 {

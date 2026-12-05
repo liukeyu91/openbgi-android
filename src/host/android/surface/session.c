@@ -130,10 +130,13 @@ static void Present(Session* s,ANativeWindow* window,const OpenBGI_Frame_t* fram
         expose=OPENBGI_EXPOSE_PICTURE;
         if(w!=oldW || h!=oldH) OsAndroid_EditCommand(ANDROID_EDIT_CANVAS,w,h,0,0,NULL);
     } else s->canvas.bpp=0;
-    if(s->expose==expose && damage.l==damage.r) return;
+    if(s->expose!=expose)
+        damage=(AndroidDamage_t){.r=w,.b=h};
+    else if(!AndroidDamageCount(&damage))
+        return;
     uint64_t now=OsAndroid_MonotonicNs();
     if(now<s->retryAt) return;
-    if(OsAndroid_Render(window,s->generation,pixels,w,h,damage,scale,NULL)>0)
+    if(OsAndroid_RenderDamage(window,s->generation,pixels,w,h,&damage,scale,NULL)>0)
         s->expose=expose;
     else {
         s->expose=-1;
@@ -194,6 +197,12 @@ __attribute__((visibility("default"))) int OsAndroid_RunUpstream(AndroidHost_t* 
 {
     AndroidGameSettings_t settings;
     OsAndroid_ReadGameSettings(&settings);
+    // The launcher decision belongs to this selected core/session, not a later
+    // reread of mutable per-game settings in the compare DSO.
+    if(!host->hasLaunchPlan) { OsAndroid_Log("Missing verified launch plan."); return 1; }
+    snprintf(settings.profile,sizeof settings.profile,"%s",host->plannedProfile);
+    snprintf(settings.encoding,sizeof settings.encoding,"%s",host->plannedEncoding);
+    snprintf(settings.archiveLanguage,sizeof settings.archiveLanguage,"%s",host->plannedLanguage);
     uint32_t version=OpenBGI_ApiVersion();
     char coreName[32], log[48];
     snprintf(coreName,sizeof coreName,"OpenBGI %u.%u",
@@ -208,6 +217,7 @@ __attribute__((visibility("default"))) int OsAndroid_RunUpstream(AndroidHost_t* 
     OpenBGI_Host_t api=AndroidHostConfig();
     api.caps=OPENBGI_CAP_MESSAGES;
     Session s={.engine=OpenBGI_New(&api),.expose=-1};
+    s.canvas.splitDamage=OsAndroid_UploadMode()==ANDROID_UPLOAD_RECTS;
     if(!s.engine) return 1;
     HostRequests_t requests={0};
     const HostMessageUi_t ui={ShowMessage,MessageResult,host};

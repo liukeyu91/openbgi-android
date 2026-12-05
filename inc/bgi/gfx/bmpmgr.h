@@ -25,6 +25,7 @@ typedef struct BmpSlot
 {
 	PixBuf_t* buf;      // the pixel buffer; NULL = empty slot
 	Bmp_t bmp;          // the descriptor of the bitmap in the slot (pixels point into buf)
+	uint64_t revision;  // content and pixel format changes
 	int32_t generation; // bumped on every (re)creation unless keepGen is set; what objects compare
 	/* 1.529 on: the "base size" an image file declares in its header
 	 * (words +0xC / +0xE when word +0xA is 1; the game's design size of a
@@ -69,6 +70,11 @@ int BmpMgr_GetInfo(BmpMgr_t* m, Bmp_t* out, int no);       // "90 16": the slot'
 int BmpMgr_SetBaseSize(BmpMgr_t* m, int no, int w, int h); // 1.529 on ("92 12"): 1 for a valid slot number
 int BmpMgr_GetBaseSize(BmpMgr_t* m, int32_t* out, int no); // 1.529 on ("92 16"): out[0], out[1]; 1 for a valid slot number
 int BmpMgr_Generation(BmpMgr_t* m, int no);                // the slot's generation; -1 if empty or invalid
+/* Content revision of a slot within this manager. Zero means absent.
+ * Writers using a borrowed descriptor mark the slot on the engine thread.
+ * Recreating a slot changes its revision even when the generation is kept. */
+uint64_t BmpMgr_ContentRevision(const BmpMgr_t* m, int no);
+void BmpMgr_MarkChanged(BmpMgr_t* m, int no);
 // "90 13": clear (colour 0) or fill the bitmap; 1 ok, 0 no bitmap
 int BmpMgr_Clear(BmpMgr_t* m, int no, uint32_t colour);
 uint32_t BmpMgr_SetMode(BmpMgr_t* m, int no, int mode); // 1.494 on, "90 17": relabel ARGB32 as RGB32; 0 ok, 0xb no bitmap, 0x15 impossible

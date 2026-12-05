@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 #include "bgi/compat.h"
 #include "bgi/asm.h"
+#include "bgi/display.h"
 #include "bgi/version.h"
 #include "bgi/vm.h"
 
@@ -24,6 +25,113 @@ static uint32_t Read32(const uint8_t* p)
 	return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
 }
 
+/* Track only the top three operands and the last full-width local store.
+ * Unknown operations and control-flow joins discard the whole window. */
+typedef struct ProbeValue
+{
+	unsigned modes;
+	uint32_t address;
+	int local, literal, modesKnown;
+} ProbeValue;
+typedef struct Probe
+{
+	ProbeValue top, second, third, saved;
+	uint32_t slot;
+	int stored;
+} Probe;
+
+static void RecordEvidence(CompatResult_t* result, const AsmInsn_t* in, uint32_t off,
+	uint32_t kind, uint32_t value, uint32_t aux, uint32_t confidence)
+{
+	/* At most one record per decoded instruction, bounded by MAX_PROGRAM. */
+	++result->evidenceTotal;
+	if(result->evidenceCount < COMPAT_MAX_EVIDENCE)
+	{
+		CompatEvidence_t* e = &result->evidence[result->evidenceCount++];
+		e->kind = kind;
+		e->opcode = (uint32_t)(in->fam << 8) | (uint32_t)in->op;
+		e->offset = off;
+		e->value = value;
+		e->aux = aux;
+		e->confidence = confidence;
+	}
+}
+
+static int ProbeInstruction(Probe* p, const AsmInsn_t* in, uint32_t off, uint32_t size, CompatResult_t* result)
+{
+	ProbeValue v = {0};
+	if(in->fam == 0x80 && in->op == 0x60)
+	{
+		unsigned modes = p->third.modes;
+		uint32_t modeCount = (uint32_t)Display_ModeCount();
+		if(p->third.modesKnown)
+			RecordEvidence(result, in, off, 1, modes, modeCount, 1);
+		memset(p, 0, sizeof *p);
+		return modeCount < 32 && (modes >> modeCount) != 0;
+	}
+	if(in->fam)
+		goto unknown;
+	switch(in->op)
+	{
+		case 0:
+		case 1:
+		case 2:
+			v.address = (uint32_t)in->v[0];
+			v.literal = 1;
+			if(v.address < 16)
+			{
+				v.modes = 1u << v.address;
+				v.modesKnown = 1;
+			}
+			break;
+		case 4:
+			v.local = 1;
+			v.address = (uint32_t)in->v[0];
+			break;
+		case 8:
+			if(p->top.literal && in->v[0] >= 0 && in->v[0] <= 2 &&
+				gEngine->tagShift > 0 && gEngine->tagShift < 32 &&
+				(p->top.address >> gEngine->tagShift) == gEngine->tagCode)
+			{
+				uint32_t offset = p->top.address & ((1u << gEngine->tagShift) - 1u);
+				uint32_t width = 1u << (unsigned)in->v[0];
+				int valid = offset < size && width <= size - offset;
+				RecordEvidence(result, in, off, valid ? 2 : 3, p->top.address, width, valid ? 2 : 1);
+				if(valid) ++result->codeReads;
+			}
+			if(p->top.local && p->stored && p->top.address == p->slot && in->v[0] == 2)
+				v = p->saved;
+			p->top = v;
+			return 0;
+		case 0x0a:
+			if(!p->top.local || in->v[0] != 2)
+				goto unknown;
+			p->slot = p->top.address;
+			p->saved = p->second;
+			p->stored = 1;
+			p->top = p->third;
+			p->second = p->third = v;
+			return 0;
+		case 0x40:
+			v.modes = p->top.modes | p->second.modes;
+			v.modesKnown = p->top.modesKnown && p->second.modesKnown;
+			if(p->third.literal)
+				v = p->third.address ? p->second : p->top;
+			p->top = (ProbeValue){0};
+			p->second = p->third = p->top;
+			p->top = v;
+			return 0;
+		default:
+		unknown:
+			memset(p, 0, sizeof *p);
+			return 0;
+	}
+	p->third = p->second;
+	p->second = p->top;
+	p->top = v;
+	return 0;
+}
+
 int Compat_CheckProgram(const uint8_t* file, uint32_t size, CompatResult_t* result)
 {
 	static const struct { int family; VmHandler_t* table; } tables[] = {
@@ -33,6 +141,7 @@ int Compat_CheckProgram(const uint8_t* file, uint32_t size, CompatResult_t* resu
 	};
 	uint8_t seen[BGI_COUNTOF(tables)][256] = {{0}};
 	DisMap_t map;
+	Probe probe = {0};
 	uint32_t off;
 	memset(result,0,sizeof *result);
 	/* Bound the declared extent too. Shortened translation files may retain
@@ -48,8 +157,11 @@ int Compat_CheckProgram(const uint8_t* file, uint32_t size, CompatResult_t* resu
 		AsmInsn_t in;
 		size_t i;
 		if(map.kind[off] != DIS_K_CODE) { ++off; continue; }
-		if(!Asm_Decode(map.area,map.size,off,gEngine->gen,&in)) { ++result->problems; ++off; continue; }
+		if(!off || map.kind[off-1]==DIS_K_DATA || (map.label[off] & (DIS_L_CALL|DIS_L_JUMP|DIS_L_DEAD)))
+			memset(&probe,0,sizeof probe);
+		if(!Asm_Decode(map.area,map.size,off,gEngine->gen,&in)) { memset(&probe,0,sizeof probe); ++result->problems; ++off; continue; }
 		++result->instructions;
+		int badMode = ProbeInstruction(&probe,&in,off,map.size,result);
 		for(i=0;i<BGI_COUNTOF(tables);++i)if(tables[i].family == in.fam)
 		{
 			VmHandler_t handler=tables[i].table[in.op];
@@ -59,6 +171,7 @@ int Compat_CheckProgram(const uint8_t* file, uint32_t size, CompatResult_t* resu
 			 * programs available on Android or in a browser. */
 			if(!kind && in.fam == 0x81 && in.op == 0xe0) kind = 3;
 #endif
+			if(!kind && badMode)kind=4;
 			if(kind && !seen[i][in.op])
 			{
 				seen[i][in.op]=1; ++result->total;

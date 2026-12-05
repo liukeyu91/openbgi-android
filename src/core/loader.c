@@ -21,11 +21,16 @@
 #include "bgi/error.h"
 #include "bgi/sys.h"
 #include "bgi/codec.h"
+#if defined(BGI_POSIX) && !defined(BGI_WASM)
+#include "bgi/os_posix.h"
+#endif
 #ifdef BGI_ANDROID
 #include "bgi/crash.h"
+#include <sys/system_properties.h>
 #endif
 
 static int gLoaderRun; // between Loader_Start and Loader_Stop
+static int gBitmapPrefetch;
 
 struct SeLoadJob
 {
@@ -157,7 +162,12 @@ void Loader_DestroySe(SeLoadJob_t* job)
 // part of Engine_Init: the original starts the loader thread here
 void Loader_Start(void)
 {
+	const char* prefetch = getenv("BGI_PREFETCH");
+	gBitmapPrefetch = !prefetch || strcmp(prefetch, "0");
 #ifdef BGI_ANDROID
+	char property[PROP_VALUE_MAX];
+	if(__system_property_get("debug.openbgi.resource_prefetch", property))
+		gBitmapPrefetch = strcmp(property, "0") != 0;
 	BGI_CbgCacheSetLimit(64u * 1024u * 1024u);
 #else
 	BGI_CbgCacheSetLimit(0); // initialise its lock before any decoder workers
@@ -170,11 +180,28 @@ void Loader_Stop(void)
 {
 	BGI_CbgCacheSetLimit(0);
 	gLoaderRun = 0;
+#if defined(BGI_POSIX) && !defined(BGI_WASM)
+	OsPosix_LogDiscReads();
+	OsPosix_ClearDiscCache();
+#endif
 }
 
 int Loader_IsRunning(void)
 {
 	return gLoaderRun;
+}
+
+int Loader_BitmapPrefetchEnabled(void)
+{
+	return gLoaderRun && gBitmapPrefetch;
+}
+
+void Loader_InvalidatePrefetch(void)
+{
+	BGI_CbgCacheClear();
+#if defined(BGI_POSIX) && !defined(BGI_WASM)
+	OsPosix_ClearDiscCache();
+#endif
 }
 
 //  --- the file cache of the loader ("90 03") --------------------

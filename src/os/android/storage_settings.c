@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 #include "storage_settings.h"
 #include "../posix/posix_internal.h"
+#ifdef __ANDROID__
+#include "android_internal.h"
+#endif
 
 static int IsScriptEncoding(const char* encoding)
 {
@@ -8,9 +11,30 @@ static int IsScriptEncoding(const char* encoding)
            !strcmp(encoding,"big5") || !strcmp(encoding,"utf8");
 }
 
+int OsAndroid_ValidateLaunchPlan(const char* profile,const char* encoding,
+    const char* language,int upstream)
+{
+    if(!profile || !encoding || !language) return 0;
+    size_t length=strlen(profile);
+    if(!length || length>=32 ||
+        strspn(profile,"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz._/-")!=length ||
+        (!upstream && !strcmp(profile,"auto"))) return 0;
+    return IsScriptEncoding(encoding) &&
+        (!*language || !strcmp(language,"cn") || !strcmp(language,"tc") || !strcmp(language,"en"));
+}
+
 void OsAndroid_ReadGameSettings(AndroidGameSettings_t* settings)
 {
     *settings = (AndroidGameSettings_t){.encoding = "sjis", .profile = "auto"};
+#ifdef __ANDROID__
+    if(gAndroidHost && gAndroidHost->hasLaunchPlan) {
+        memcpy(settings->profile,gAndroidHost->plannedProfile,sizeof settings->profile);
+        memcpy(settings->encoding,gAndroidHost->plannedEncoding,sizeof settings->encoding);
+        memcpy(settings->archiveLanguage,gAndroidHost->plannedLanguage,sizeof settings->archiveLanguage);
+        settings->scale=gAndroidHost->scaleMode;
+        return;
+    }
+#endif
     char path[PATH_MAX], line[256];
     snprintf(path,sizeof path,"%s/encoding.txt",gPosixConfigDir);
     FILE* file=fopen(path,"r");

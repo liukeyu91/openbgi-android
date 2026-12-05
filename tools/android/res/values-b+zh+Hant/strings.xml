@@ -264,7 +264,7 @@
     <string name="patch_not_needed">"未發現需要展開的中文化資源。"</string>
     <string name="patch_progress">"正在展開中文化資源：%1$d / %2$d"</string>
     <string name="compat_not_complete">"檢查未完成"</string>
-    <string name="compat_findings">"發現 %1$d 種缺少或不支援的指令"</string>
+    <string name="compat_findings">"發現 %1$d 項相容性提示"</string>
     <string name="compat_partial">"檢查不完整"</string>
     <string name="compat_pass">"未發現缺少的指令"</string>
     <string name="compat_recheck">"相容性：需要重新檢查"</string>
@@ -315,4 +315,9 @@
     <string name="patch_check_conflict">"檔案路徑衝突（%1$s）。每個路徑只保留一個檔案。"</string>
     <string name="patch_check_import">"無法讀取或準備補丁（%1$s）。請檢查壓縮檔和剩餘空間。"</string>
     <string name="compat_container_unreadable">來源容器中無法讀取的項目有 %1$d 個。</string>
+    <string name="shelf_title">視覺小說館</string>
+    <string name="last_played">最近遊玩</string>
+    <string name="compat_candidates">"依 %1$d 個腳本推測的候選版本（OpenBGI Android，待驗證）\n%2$s"</string>
+    <string name="compat_preferred">"依腳本參數，建議優先嘗試 %1$s"</string>
+    <string name="compat_mode_mismatch">"腳本可能使用此版本不支援的顯示模式"</string>
 </resources>

@@ -8,7 +8,7 @@
 typedef struct HostCanvas {
     uint32_t* pixels;
     size_t capacity;
-    int width, height, bpp;
+    int width, height, bpp, splitDamage;
 } HostCanvas_t;
 
 /* Copies only the part the renderer will upload. A zero bpp invalidates the copy. */

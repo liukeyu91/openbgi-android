@@ -481,10 +481,17 @@ static void TestMovie(int bpp)
 		CHECK(BmSeq_Register(file, 8, &no2, info) == 0x80000002u); // too short for the header: not a movie
 		CHECK(BmSeq_Decode(0, no, 0) == 0x80000005u);              // no bitmap in the slot
 		BmpMgr_Create(gBmpMgr, 0, W, H, bpp == 32 ? PM_ARGB32 : PM_RGB32);
+		uint64_t revision = BmpMgr_ContentRevision(gBmpMgr, 0);
+		int generation = BmpMgr_Generation(gBmpMgr, 0);
 		CHECK(BmSeq_Decode(0, no, 5) == 0x80000004u);       // no such frame
 		CHECK(BmSeq_Decode(0, no + 100, 0) == 0x80000003u); // no such number
+		CHECK(BmpMgr_ContentRevision(gBmpMgr, 0) == revision);
 		CHECK(BmSeq_Decode(0, no, 0) == 0);
+		CHECK(BmpMgr_ContentRevision(gBmpMgr, 0) > revision);
+		revision = BmpMgr_ContentRevision(gBmpMgr, 0);
 		CHECK(BmSeq_Decode(0, no, 1) == 0);
+		CHECK(BmpMgr_ContentRevision(gBmpMgr, 0) > revision);
+		CHECK(BmpMgr_Generation(gBmpMgr, 0) == generation);
 		{
 			Bmp_t b;
 			BmpMgr_GetInfo(gBmpMgr, &b, 0);

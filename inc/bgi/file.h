@@ -189,12 +189,21 @@ void Loader_DestroySe(SeLoadJob_t* job);
 void Loader_Start(void);
 void Loader_Stop(void);
 int Loader_IsRunning(void);
-/* Large CBG reads/decodes own their input handle and output buffer. Poll and
- * destroy on the VM thread; destroy joins before releasing caller memory. */
+/* Large CBG reads/decodes can serve multiple VM waits. The caller may take
+ * privately owned pixels by polling with an initially NULL output buffer.
+ * Preload waits can pass NULL in place of the output parameter. */
 typedef struct BitmapJob BitmapJob_t;
-BitmapJob_t* Loader_StartBitmap(uint8_t** dst, const char* arc, const char* name);
-int Loader_PollBitmap(BitmapJob_t* job, uint32_t* size);
+BitmapJob_t* Loader_StartBitmap(const char* arc, const char* name);
+int Loader_PollBitmap(BitmapJob_t* job, uint8_t** dst, uint32_t* size);
 void Loader_DestroyBitmap(BitmapJob_t* job);
+int Loader_CheckBitmapPreload(const char* arc, const char* name);
+int Loader_BitmapPrefetchEnabled(void);
+void Loader_InvalidatePrefetch(void);
+#if defined(BGI_POSIX) && !defined(BGI_WASM)
+struct DiscInflated;
+struct DiscInflated* LoadFile_PrepareBitmapView(const char* arc, const char* name);
+int File_PrepareDiscView(struct DiscInflated** pending, const char* dir, const char* name);
+#endif
 
 // ---- loading ----------------------------------------------------------
 /* buf receives the whole file, decompressed when it is DSC or

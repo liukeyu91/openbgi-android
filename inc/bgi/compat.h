@@ -4,15 +4,27 @@
 #include "bgi/common.h"
 
 #define COMPAT_MAX_ISSUES 64
+#define COMPAT_MAX_EVIDENCE 128
+#define COMPAT_EVIDENCE_MAGIC 0x50354556u
+#define COMPAT_EVIDENCE_VERSION 2u
+/* All offsets are relative to the unpacked DisMap.area, not the file header. */
+typedef struct CompatEvidence {
+	uint32_t kind, opcode, offset, value, aux, confidence;
+	/* kind 1: display mask / mode count, confidence 1 (conditional).
+	 * kind 2: valid tagged code read / byte width, confidence 2 (static).
+	 * kind 3: out-of-range tagged code read / byte width, confidence 1. */
+} CompatEvidence_t;
 #define COMPAT_MAX_PROGRAM (8u * 1024u * 1024u)
 typedef struct CompatIssue {
 	uint32_t opcode, offset;
-	int kind; /* 1: unimplemented; 2: undefined in profile; 3: unavailable on host */
+	int kind; /* 1: unimplemented; 2: undefined in profile; 3: unavailable on host; 4: possible display mode mismatch */
 } CompatIssue_t;
 typedef struct CompatResult {
-	uint32_t instructions, problems, total;
+	uint32_t instructions, problems, total, codeReads;
 	int count;
 	CompatIssue_t issues[COMPAT_MAX_ISSUES];
+	uint32_t evidenceTotal, evidenceCount;
+	CompatEvidence_t evidence[COMPAT_MAX_EVIDENCE];
 } CompatResult_t;
 
 /* Read-only configuration in a process which does not run the VM. The caller

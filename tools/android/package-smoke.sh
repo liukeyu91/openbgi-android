@@ -82,7 +82,7 @@ fi
 "$aapt2" compile --dir "$root/tools/android/res" -o "$stage/resources.zip"
 python3 "$root/tools/android/normalize-zip.py" "$stage/resources.zip" "$stage/resources-sorted.zip" --epoch "$epoch"
 "$aapt2" link --manifest "$manifest" -I "$platform" --java "$stage" \
-    --custom-package org.openbgi.port -o "$stage/unsigned.apk" "$stage/resources-sorted.zip"
+    --custom-package org.openbgi.port -A "$root/tools/android/assets" -o "$stage/unsigned.apk" "$stage/resources-sorted.zip"
 mkdir -p "$stage/classes"
 sh "$root/tools/android/generate-profiles.sh" "$stage/EngineProfiles.java"
 python3 "$root/tools/android/generate-patch-profiles.py" "$stage/PatchProfiles.java"
@@ -91,10 +91,10 @@ printf 'package org.openbgi.port;\nfinal class BuildFeatures {\n    static final
     "$dual_core" "$core_version" > "$stage/BuildFeatures.java"
 javac --release 8 -encoding UTF-8 -classpath "$platform" -d "$stage/classes" \
     "$stage/org/openbgi/port/R.java" "$stage/BuildFeatures.java" "$root/tools/android/AppLanguage.java" "$root/tools/android/AppMessages.java" \
-    "$root/tools/android/Ui.java" "$root/tools/android/LibraryCover.java" "$root/tools/android/SaveBackup.java" "$root/tools/android/SaveRestore.java" "$root/tools/android/GameDataLock.java" \
+    "$root/tools/android/Ui.java" "$root/tools/android/LibraryScreen.java" "$root/tools/android/SaveBackup.java" "$root/tools/android/SaveRestore.java" "$root/tools/android/GameDataLock.java" \
     "$root/tools/android/InitialTextRepair.java" "$root/tools/android/InitialTextRepairDialog.java" \
     "$root/tools/android/ArchiveTextSamples.java" "$root/tools/android/EncodingDetector.java" "$root/tools/android/EncodingPreview.java" "$root/tools/android/GameEncoding.java" "$root/tools/android/ArchiveLanguage.java" \
-    "$root/tools/android/ProgramCompatibility.java" "$root/tools/android/NativeProgramInspector.java" "$root/tools/android/DirectGame.java" "$root/tools/android/GameStorage.java" \
+    "$root/tools/android/ProgramCompatibility.java" "$root/tools/android/LaunchPlan.java" "$root/tools/android/CompatibilityCache.java" "$root/tools/android/CompatibilityExport.java" "$root/tools/android/NativeProgramInspector.java" "$root/tools/android/DirectGame.java" "$root/tools/android/GameStorage.java" \
     "$root/tools/android/Blob.java" "$root/tools/android/DiscImage.java" "$root/tools/android/ContainerGame.java" "$root/tools/android/ResourceLayers.java" \
     "$stage/PatchProfiles.java" "$root/tools/android/PatchImport.java" "$root/tools/android/PatchDoctor.java" "$root/tools/android/TranslationRuntime.java" "$root/tools/android/PatchEvb.java" "$root/tools/android/PatchAplib.java" "$root/tools/android/PatchCpk.java" "$root/tools/android/PatchCamellia.java" \
     "$root/tools/android/VirtualMouse.java" \

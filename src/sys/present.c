@@ -87,6 +87,9 @@ void Window_PresentOffset(int x, int y)
 	OsDc_t* dc;
 	if(!gWindowAlive)
 		return;
+#ifdef BGI_ANDROID
+	OsAndroid_UrgentPresent();
+#endif
 	dc = OS_WindowGetDc();
 	Gfx_PresentAll(gGfx, dc, x, (int)(((int64_t)Gfx_ScaleFactor(gGfx) * y) >> 16));
 	OS_WindowReleaseDc(dc);
@@ -151,6 +154,9 @@ void Present_EditPaint(void)
 	OsDc_t* dc;
 	if(!gWindowAlive)
 		return;
+#ifdef BGI_ANDROID
+	OsAndroid_UrgentPresent();
+#endif
 	Edit_GetRect(&r);
 	dc = OS_WindowGetDc();
 	Gfx_Present(gGfx, dc, &r, 1);
@@ -162,6 +168,9 @@ void Window_Repaint(void)
 {
 	if(!gWindowAlive)
 		return;
+#ifdef BGI_ANDROID
+	OsAndroid_UrgentPresent();
+#endif
 	Gfx_PresentAllAt0(gGfx, NULL);
 	OS_EditRefresh();
 }
@@ -169,17 +178,13 @@ void Window_Repaint(void)
 // blit everything (rects NULL) or the dirty rectangles; the text entry control is repainted over them
 static void Present_Blit(int count, const Rect_t* rects)
 {
+	if(!gWindowAlive)
+		return;
 	if(rects)
-	{
-		if(!gWindowAlive)
-			return;
 		Gfx_Present(gGfx, NULL, rects, count);
-		OS_EditRefresh();
-	}
 	else
-	{
-		Window_Repaint();
-	}
+		Gfx_PresentAllAt0(gGfx, NULL);
+	OS_EditRefresh();
 }
 
 /* ---- the render-time profiler of 1.535 on ("80 06" / "80 07") --------------------------
@@ -302,6 +307,13 @@ int PresentFrame(void)
 	gNextPresentTime += ((now - gNextPresentTime) / gFrameInterval + 1) * gFrameInterval;
 	return 0;
 }
+
+#ifdef BGI_ANDROID
+int Present_IsPending(void)
+{
+	return gPresentPending && gDisplayEnabled && gPresentAllowed;
+}
+#endif
 
 /* The sleep that ends a pass of the main loop.  A pass that presented a
  * frame sleeps the half-millisecond idle wait; one that presented nothing

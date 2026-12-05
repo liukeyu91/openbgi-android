@@ -168,7 +168,7 @@ void Boot_ParseCmdLine(const char* cmdLine)
 
 // ---- initialisation ------------------------------------------------------
 
-static void Engine_DetectVersion(void);
+static int Engine_DetectVersion(void);
 
 // the global memory ("80 70") and the system area ("80 82" / "80 83"); always 1
 static int Mem_Init(void)
@@ -230,7 +230,8 @@ int Engine_Init(void)
 	if(!gLauncherMode && !Sound_Init())
 		return 0;
 	DynMem_Init();
-	Engine_DetectVersion();
+	if(!Engine_DetectVersion())
+		return 0;
 	Mem_SetSysAreaSize();
 	Display_InitSizeTable(); // the generation's picture sizes (index 2 is 800x600 in all of them)
 	Vm_TablesInit();         // (static data in the original)
@@ -475,48 +476,62 @@ static void Engine_LoadGames(void)
 	Engine_SaveGamesJson(path);
 }
 
-/* Choose the engine profile: the boot program (ipl._bp) is read and
- * matched against the games table, which names the profile and the
- * product name; an explicit --engine / BGI_ENGINE (or the launcher's
- * choice) replaces the profile.  Runs once the archive manager exists and
- * before the opcode tables are built.  Every failure keeps the default
- * profile and says so on stderr. */
-static void Engine_DetectVersion(void)
+/* Resolve the profile before constructing opcode tables. A real game boot
+ * must either match games.json or use a valid explicit profile; the reference
+ * build is not evidence for an unknown game's dialect or product identity. */
+static int Engine_DetectVersion(void)
 {
 	const char* forced = gOptEngine[0] ? gOptEngine : getenv("BGI_ENGINE");
+	const char* prof = NULL;
 	char arc[0x104], file[0x104];
 	uint8_t* buf;
 	uint32_t n = 0;
 	BgiTryFrame_t frame;
 
+	/* A manual dialect does not identify a product. Do not retain Tayutama
+	 * (or a previous inspection's product) when this boot is unknown. */
+	Engine_SetProductName("");
 	GetBootProgram(arc, file);
-	buf = (uint8_t*)BGI_Alloc(0x2000000); // a 32 MB scratch buffer, as the engine's own file-size probe uses
+	buf = (uint8_t*)BGI_Alloc(0x2000000);
 	if(BGI_TRY(frame))
 	{
 		n = LoadFile(buf, strcmp(arc, ".") == 0 ? NULL : arc, file);
 		BGI_END_TRY(frame);
 	}
 	else
-	{
-		n = 0; // the boot program is missing: the VM reports it properly later
-	}
+		n = 0;
 	if(n)
-	{ // the game's entry names its profile and its product name; a forced profile replaces the former only
-		const char* prof = Engine_DetectGame(buf, n);
-		if(prof && !(forced && *forced))
-			fprintf(stderr, "bgi: engine profile %s selected for this game\n", prof);
-		else if(!prof && !(forced && *forced))
-			fprintf(stderr, "bgi: game not in %s: assuming engine %s%s\n", gGamesPath, gEngine->name,
-				gOptProduct[0] ? "" : " (--engine= and --productname= name a game it does not know)");
-	}
+		prof = Engine_DetectGame(buf, n);
 	BGI_Free(buf);
-	if(forced && *forced && !Engine_SelectProfile(forced))
-		fprintf(stderr, "bgi: unknown engine profile \"%s\" (see --list-engines), using %s\n", forced, gEngine->name);
+	if(!n)
+	{
+		fprintf(stderr, "bgi: cannot read boot program %s/%s; game startup stopped\n", arc, file);
+		return 0;
+	}
+	if(forced && *forced)
+	{
+		if(!Engine_SelectProfile(forced))
+		{
+			fprintf(stderr, "bgi: unknown engine profile \"%s\" (see --list-engines); game startup stopped\n", forced);
+			return 0;
+		}
+		fprintf(stderr, "bgi: explicit engine profile %s selected\n", gEngine->name);
+	}
+	else if(!prof)
+	{
+		fprintf(stderr, "bgi: boot program not identified by %s; game startup stopped. Select a verified --engine= profile (see --list-engines); use --productname= only when the game's exact product identity is known. No profile or product was guessed.\n", gGamesPath);
+		return 0;
+	}
+	else
+		fprintf(stderr, "bgi: engine profile %s selected for this game\n", prof);
 	if(gOptProduct[0])
-	{ // --productname= replaces the product name of the games.json entry (or the default)
+	{
 		Engine_SetProductName(gOptProduct);
 		fprintf(stderr, "bgi: product name \"%s\"\n", gOptProduct);
 	}
+	else if(!Engine_ProductName()[0])
+		fprintf(stderr, "bgi: product identity is unknown; leaving it empty. Use --productname= only with the game's exact product identity.\n");
+	return 1;
 }
 
 /* Started outside a game directory - no boot path given and neither
@@ -561,7 +576,7 @@ static int Engine_ChooseGame(void)
 int Engine_Main(const char* cmdLine)
 {
 	OsMutex_t* mutex = NULL;
-	int exists = 0;
+	int exists = 0, result = 0;
 	char cmd[0x400];
 
 	snprintf(cmd, sizeof cmd, "%s", cmdLine ? cmdLine : "");
@@ -662,6 +677,8 @@ int Engine_Main(const char* cmdLine)
 		VmMain();
 		OS_ImeStatus(1);
 	}
+	else
+		result = 1;
 	Dbg_Shutdown();
 	Engine_Shutdown();
 	if(mutex)
@@ -676,5 +693,5 @@ int Engine_Main(const char* cmdLine)
 		BGI_Free(gExitArg2);
 		gExitFile = gExitArg0 = gExitArg2 = NULL;
 	}
-	return 0;
+	return result;
 }

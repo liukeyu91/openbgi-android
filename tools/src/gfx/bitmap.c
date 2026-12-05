@@ -15,7 +15,7 @@ int gBmpOption;                              // "90 0F": the composition key col
 static int gBlitSse, gBlitSse2, gBlitTuning; // the CPU switches of the original's blitter selection
 static int gBlitTablesReady;                 // Blit_InitTables was called
 
-static const int gModeBytes[6] = {2, 4, 4, 1, 4, 4}; // bytes per pixel for the modes 0 .. 5; PM_VECDIST (6, 6-byte pixels) has no entry
+static const int gModeBytes[] = {2, 4, 4, 1, 4, 4, [PM_VECDIST] = 6};
 
 // ---- rectangles -----------------------------------------------------------
 

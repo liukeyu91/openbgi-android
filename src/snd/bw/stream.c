@@ -149,8 +149,9 @@ WmStream_t* WmStream_Open(WmSource_t* src, double gain, int wholeFile, int* err)
 }
 
 /* Open an intro / loop pair (see bw.h): both headers are read and must
- * say codec 3, both Vorbis decoders are opened up front, and the stream
- * starts on the intro with the intro's format.  On failure *err holds
+ * say codec 3 with the same channels and rate, both Vorbis decoders are
+ * opened up front, and the stream starts on the intro with the intro's
+ * format.  On failure *err holds
  * the WM_STREAM_ERR_* code and both sources are closed. */
 WmStream_t* WmStream_OpenPair(WmSource_t* intro, WmSource_t* loop, double gain, int* err)
 {
@@ -161,6 +162,8 @@ WmStream_t* WmStream_OpenPair(WmSource_t* intro, WmSource_t* loop, double gain, 
 		e = ReadHeader(loop, &h[1]);
 	if(!e && (h[0].codec != h[1].codec || h[0].codec != BW_CODEC_VORBIS))
 		e = WM_STREAM_ERR_CODEC; // both parts must be Vorbis
+	if(!e && (h[0].channels != h[1].channels || h[0].rate != h[1].rate))
+		e = WM_STREAM_ERR_CODEC; // the voice ring keeps the intro's format for both parts
 	if(e)
 	{
 		WmSource_Close(intro);
@@ -176,14 +179,12 @@ WmStream_t* WmStream_OpenPair(WmSource_t* intro, WmSource_t* loop, double gain, 
 	s->partHdr[0] = h[0];
 	s->partHdr[1] = h[1];
 	SetFormat(s, &h[0]); // the intro's format
-	// both decoders are opened up front; Vorbis_Open works on `src`, so it is pointed at each part in turn
+	// each decoder stays bound to its own part, independently of the current source
 	s->src = intro;
 	if(!Vorbis_Open(s, 0))
 		e = WM_STREAM_ERR_DECODER;
-	s->src = loop;
 	if(!e && !Vorbis_Open(s, 1))
 		e = WM_STREAM_ERR_DECODER;
-	s->src = intro;
 	s->current = 0;
 	if(e)
 	{

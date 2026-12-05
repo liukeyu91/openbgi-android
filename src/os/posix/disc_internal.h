@@ -36,25 +36,27 @@ int Vol_PutUtf16Be(const uint8_t* raw, size_t n, char* out, size_t cap);
 void Vol_SetTime(VolEntry_t* e, int year, int month, int day, int hour, int min, int sec, int zoneMin);
 
 int Disc_Dup(void);
-int Disc_Mounted(void);
 const VolEntry_t* Disc_Find(const char* relative);
 const VolEntry_t* Disc_Next(const char* directory, uint32_t* index, const char** name);
 uint32_t Disc_Count(void);
 const VolEntry_t* Disc_At(uint32_t index);
 const char* Disc_Root(void);
 const char* Disc_ImagePath(void);
-/* A read handle on one entry: a duplicated descriptor for stored bytes (it
- * survives an unmount), or the decompressed copy of a deflated entry. */
+typedef struct DiscInflated DiscInflated_t;
+/* A read handle on one entry: a duplicated descriptor for stored bytes, or
+ * a reference to immutable inflated bytes. Both survive an unmount. */
 typedef struct DiscHandle
 {
 	int fd;
 	uint64_t offset, position;
 	uint32_t size;
-	uint8_t* data; // the decompressed bytes, NULL for stored entries
+	DiscInflated_t* inflated;
 } DiscHandle_t;
 int Disc_Open(const VolEntry_t* entry, DiscHandle_t* handle);
+OsDiscRead_t* Disc_Prepare(const VolEntry_t* entry);
 uint32_t Disc_Read(DiscHandle_t* handle, void* buf, uint32_t size);
 void Disc_Close(DiscHandle_t* handle);
+uint64_t Disc_InflatedId(const DiscHandle_t* handle);
 const VolEntry_t* OsPosix_DiscPath(const char* native, int localized);
 const char* OsPosix_DiscDirectory(const char* native);
 

@@ -23,6 +23,10 @@
  * works on a Gfx_t handed in.
  */
 #include <string.h>
+#ifdef BGI_ANDROID
+#include <sys/system_properties.h>
+#include "../../os/android/android_internal.h"
+#endif
 
 #include "bgi/gfx/gfxmgr.h"
 #include "bgi/gfx/objects.h"
@@ -346,9 +350,21 @@ void Gfx_Create(uint32_t bandPixels, int cpus)
 {
 	Gfx_t* g;
 
+#ifdef BGI_ANDROID
+	char value[PROP_VALUE_MAX];
+	int bands = __system_property_get("debug.openbgi.parallel_bands", value) == 1 && value[0] == '1';
+	cpus = bands ? (cpus > 4 ? 4 : cpus) : 1;
+	if(bands && bandPixels == UINT32_MAX)
+		bandPixels = 131072;
+#endif
 	gWorkerPool = WorkerPool_New(cpus);
 	g = (Gfx_t*)BGI_Calloc(sizeof(Gfx_t));
 	Gfx_Ctor(g, NULL, bandPixels, gWorkerPool); // the HWND stays inside the OS layer
+#ifdef BGI_ANDROID
+	Compositor_SetParallel(g->comp, bands && gWorkerPool->threads > 1);
+	OsAndroid_Log(g->comp->parallel ? "Compositor: parallel bands" : "Compositor: serial");
+	g->comp->frameProbe = __system_property_get("debug.openbgi.frame_probe", value) == 1 && value[0] == '1';
+#endif
 	gGfx = g;
 	DispObj_SetGfxPtr(g);
 	Text_SetGfxPtr(g);

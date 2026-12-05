@@ -85,6 +85,33 @@ void OS_ThreadJoin(OsThread_t* t)
 	free(t);
 }
 
+/* Without condition variables this backend uses the serial compositor. */
+OsEvent_t* OS_EventCreate(void)
+{
+	return NULL;
+}
+
+void OS_EventDestroy(OsEvent_t* e)
+{
+	(void)e;
+}
+
+void OS_EventSignal(OsEvent_t* e)
+{
+	(void)e;
+}
+
+void OS_EventSignalAll(OsEvent_t* e)
+{
+	(void)e;
+}
+
+void OS_EventWait(OsEvent_t* e, OsLock_t* l)
+{
+	(void)e;
+	(void)l;
+}
+
 int OS_CpuCount(void)
 {
 	SYSTEM_INFO si;

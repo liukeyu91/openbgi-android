@@ -11,19 +11,24 @@ int OsAndroid_InitPaths(void)
     return host && OsAndroid_InitStorage(host->internal,host->external,OsAndroid_Log);
 }
 
-void OsAndroid_EngineOptions(char* out,size_t size)
+int OsAndroid_EngineOptions(char* out,size_t size)
 {
     AndroidGameSettings_t settings;
+    if(!out || !size) return 0;
+    out[0]=0;
     OsAndroid_ReadGameSettings(&settings);
     const char* profile=settings.profile;
-    if(strcmp(profile,"auto")){
-        int i,known=0;
-        for(i=0;i<Engine_ProfileCount();i++)if(!strcmp(Engine_ProfileAt(i)->name,profile))known=1;
-        if(!known)profile="auto";
-    }
+    /* Do not consult the built-in table here: Engine_Main loads custom
+     * profiles before Engine_DetectVersion strictly selects the requested one. */
+    if(!OsAndroid_ValidateLaunchPlan(profile,settings.encoding,settings.archiveLanguage,1)) return 0;
     int explicitProfile=strcmp(profile,"auto")!=0;
-    snprintf(out,size,"--text-encoding=%s%s%s%s%s",settings.encoding,
+    int length=snprintf(out,size,"--text-encoding=%s%s%s%s%s",settings.encoding,
         explicitProfile?" --engine=":"",explicitProfile?profile:"",
         *settings.archiveLanguage?" --archive-language=":"",settings.archiveLanguage);
+    if(length<0 || (size_t)length>=size) {
+        out[0]=0;
+        return 0;
+    }
     OsAndroid_Log(out);
+    return 1;
 }

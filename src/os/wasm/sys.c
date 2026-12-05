@@ -212,6 +212,35 @@ void OS_ThreadJoin(OsThread_t* t)
 	free(t);
 }
 
+/* No threads here: an event cannot exist, and the compositor's worker pool
+ * reads that as "stay on one thread" (it never starts a helper, which would
+ * run inline and block).  See inc/bgi/os.h. */
+OsEvent_t* OS_EventCreate(void)
+{
+	return NULL;
+}
+
+void OS_EventDestroy(OsEvent_t* e)
+{
+	BGI_UNUSED(e);
+}
+
+void OS_EventSignal(OsEvent_t* e)
+{
+	BGI_UNUSED(e);
+}
+
+void OS_EventSignalAll(OsEvent_t* e)
+{
+	BGI_UNUSED(e);
+}
+
+void OS_EventWait(OsEvent_t* e, OsLock_t* l)
+{
+	BGI_UNUSED(e);
+	BGI_UNUSED(l);
+}
+
 int OS_CpuCount(void)
 {
 	return 1;

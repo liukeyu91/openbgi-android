@@ -24,7 +24,7 @@ ${CC:-cc} -D_GNU_SOURCE -std=c99 -O1 -fvisibility=hidden -ffunction-sections -Wl
     "$src/storage-test.c" "$host"/*.c "$out/audio.o" "$out/clock.o" "$out/font.o" \
     "$storage/android/audio_output.c" "$stubs/aaudio/mock.c" "$storage/android/storage_paths.c" \
     "$storage/android/storage_settings.c" "$storage/android/sjis.c" \
-    "$storage/posix/files.c" "$storage/posix/paths.c" "$storage/posix/process.c" "$storage/posix/native.c" \
+    "$storage/posix/thread.c" "$storage/posix/files.c" "$storage/posix/paths.c" "$storage/posix/process.c" "$storage/posix/native.c" \
     "$storage/posix/disc.c" "$storage/posix/iso.c" "$storage/posix/udf.c" "$storage/posix/zip.c" \
     "$storage/os_common.c" "$root/src/core/deflate.c" "$core" $font_libs -pthread -lm
 export LD_LIBRARY_PATH="$(dirname -- "$core")${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"

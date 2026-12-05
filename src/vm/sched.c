@@ -34,6 +34,7 @@
 #include "bgi/dbg.h"
 #ifdef BGI_ANDROID
 #include "bgi/crash.h"
+#include "bgi/gfx/gfxmgr.h"
 #endif
 
 uint32_t gSwitchThreadId;   // the thread that gets the turn after scheduler code 3 ("80 5E")
@@ -247,6 +248,30 @@ static void Vm_RunPass(void)
 	}
 }
 
+#ifdef BGI_ANDROID
+static uint32_t Vm_QuietDelay(void)
+{
+	if(!gRootThread || !gSched.running || !gWaitBlocking || gDbgHooked || gVmTraceOn ||
+		WaitCount_Get() || Present_IsPending() || Movie_IsPlaying() || Input_SkipForDisplay() ||
+		gGfx->particleCount || gGfx->rainCount)
+		return 0;
+
+	uint32_t now = GetTicks(), delay = 4;
+	Thread_t* t = Thread_Next(gRootThread);
+	if(!t)
+		return 0;
+	for(; t; t = Thread_Next(t))
+	{
+		if(!t->wait || !(Thread_GetFlags(t) & THR_FLAG_WAITING))
+			return 0;
+		delay = WaitSys_IdleTime(t->wait, now, delay);
+		if(!delay)
+			return 0;
+	}
+	return delay;
+}
+#endif
+
 /* the per-pass services, after the threads had their turns; the message
  * pump is inside its own try block (WM_QUIT throws 0, which stops the
  * machine) */
@@ -281,7 +306,12 @@ void Vm_FrameServices(void)
 	{
 		gSched.running = 0; // catch (int): WM_QUIT
 	}
-	Display_FrameIdle(presented); // the half-millisecond wait of 1.69; "80 52" from 1.535 on
+#ifdef BGI_ANDROID
+	/* Script-selected sleeps and active waits retain their original timing. */
+	uint32_t quiet = presented < 0 && Display_GetIdleSleep() == 0 ? Vm_QuietDelay() : 0;
+	if(!quiet || !OsAndroid_IdleUntilInput(quiet * 1000))
+#endif
+		Display_FrameIdle(presented); // the half-millisecond wait of 1.69; "80 52" from 1.535 on
 	if(Panel_GetPollMode() == 1)
 		Panel_PollAll(); // after the knobs and the message pump
 }

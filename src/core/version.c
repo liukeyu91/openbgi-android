@@ -37,9 +37,9 @@
 /* the boot thread's code and data areas (the SpawnThread of the boot
  * program): 256 KB each up to build 444, 512 KB of code
  * from build 472, 8 MB of code and 4 MB of data from 1.636 */
-#define BOOT_A   0x40000, 0x40000, 0, 0
-#define BOOT_B   0x80000, 0x40000, 0, 0
-#define BOOT_C   0x800000, 0x400000, 0, 0
+#define BOOT_A   0x40000, 0x40000, 0, 0, 0, 0, 0
+#define BOOT_B   0x80000, 0x40000, 0, 0, 0, 0, 0
+#define BOOT_C   0x800000, 0x400000, 0, 0, 0, 0, 0
 
 // the built-in profiles: one per generation, named after it
 static const EngineProfile_t kDefaultProfiles[GEN_COUNT + 1] = {
@@ -68,8 +68,8 @@ static const EngineProfile_t kDefaultProfiles[GEN_COUNT + 1] = {
 	{"1.662", GEN_1_662, 172, LAYOUT_D, BOOT_C},
 	{"1.667", GEN_1_667, 172, LAYOUT_D, BOOT_C},
 	{"1.669", GEN_1_669, 172, LAYOUT_D, BOOT_C},
-	{"1.680", GEN_1_680, 172, LAYOUT_E, 0x800000, 0x400000, 128, 16},
-	{"1.659.8", GEN_1_659, 172, LAYOUT_D, 0x800000, 0x400000, 128, 16},
+	{"1.680", GEN_1_680, 172, LAYOUT_E, 0x800000, 0x400000, 128, 16, 1, 1, 1},
+	{"1.659.8", GEN_1_659, 172, LAYOUT_D, 0x800000, 0x400000, 128, 16, 1, 1, 1},
 };
 
 /* the profiles in use: the built-in ones, or those of games.json (the
@@ -194,6 +194,9 @@ static const struct
 	{"YoakemaeyoriRuriironaWin10", "1.659", NULL},
 	{"YoakemaeyoriRuriironaPS2Win10", "1.659", NULL},
 	{"YoakemaeyoriRuriironaMCWin10", "1.659", NULL},
+	// Saclet's original reports 1.658.5 / compatibility 1.72; its boot uses
+	// the ordinary late-1.65x dialect and checks the product returned by 80 E8.
+	{"Saclet", "1.659", NULL},
 	{"MadoiShirokinoKamikakushi", "1.659", NULL},
 	{"MakingLoversFullHD", "1.659.8", NULL},
 	{"Yumahorome", "1.662", NULL},
@@ -319,6 +322,13 @@ static int GenByName(const char* name)
 	return -1;
 }
 
+// Independent capabilities accept 0/1 (including JSON bools); old profiles inherit screenModes.
+static int ProfileCapability(const JsonNode_t* profile, const char* key, int fallback)
+{
+	double number = Json_Number(profile, key, fallback);
+	return number == 0 || number == 1 ? (int)number : fallback;
+}
+
 /* the "profiles" list: every entry names a profile and its generation (the
  * opcode set; the name itself when it is one); the numbers of the
  * tagged-pointer layout and the boot areas default to the built-in
@@ -364,6 +374,9 @@ static int LoadProfiles(const JsonNode_t* list, const char* path)
 		p->screenModes = (int)Json_Number(e, "screenModes", base->screenModes);
 		if(p->screenModes != 0 && p->screenModes != 16)
 			p->screenModes = 0;
+		p->richTextMetrics = ProfileCapability(e, "richTextMetrics", p->screenModes == 16);
+		p->textLayoutQueryReversed = ProfileCapability(e, "textLayoutQueryReversed", p->screenModes == 16);
+		p->spriteBitmapQuery = ProfileCapability(e, "spriteBitmapQuery", p->screenModes == 16);
 		n++;
 	}
 	return n;
@@ -566,7 +579,12 @@ static const char kGamesJsonHeader[] =
 	"// machine - the tagged-pointer layout (tagShift, the tags of the code, data and\n"
 	"// heap areas, the first tag and the number of the dynamic blocks, the local\n"
 	"// heap limit) and the boot thread's code and data areas.  A profile that\n"
-	"// leaves a parameter out takes the generation's built-in value.\n"
+	"// leaves a parameter out takes the generation's built-in value, except for\n"
+	"// richTextMetrics, textLayoutQueryReversed and spriteBitmapQuery: omitted\n"
+	"// fields inherit the legacy screenModes behaviour (1 for normalized\n"
+	"// screenModes 16, otherwise 0).  Each independently accepts numeric 0/1\n"
+	"// (or JSON false/true); invalid numbers and other non-numeric values use\n"
+	"// the same inherited fallback.\n"
 	"//\n"
 	"// \"games\" are the games: \"match\" is a string that appears in the game's boot\n"
 	"// program (ipl._bp: the product name the scripts hand to the engine, or the\n"
@@ -612,6 +630,9 @@ char* Engine_FormatGamesJson(size_t* len)
 		OutNumber(&o, "bootData", p->bootData, &first);
 		OutNumber(&o, "seSlots", p->seSlots, &first);
 		OutNumber(&o, "screenModes", p->screenModes, &first);
+		OutNumber(&o, "richTextMetrics", p->richTextMetrics, &first);
+		OutNumber(&o, "textLayoutQueryReversed", p->textLayoutQueryReversed, &first);
+		OutNumber(&o, "spriteBitmapQuery", p->spriteBitmapQuery, &first);
 		OutPut(&o, i + 1 < gProfileCount ? " },\n" : " }\n");
 	}
 	OutPut(&o, "\t],\n\t\"games\": [\n");

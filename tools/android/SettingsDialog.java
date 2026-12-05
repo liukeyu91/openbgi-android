@@ -42,7 +42,7 @@ final class SettingsDialog {
         LinearLayout row=Ui.row(a);row.setPadding(Ui.dp(a,16),Ui.dp(a,14),Ui.dp(a,16),Ui.dp(a,14));LinearLayout label=Ui.column(a);label.addView(Ui.text(a,title,14,Ui.INK,true));
         if(description!=null){Ui.space(label,5);label.addView(Ui.text(a,description,11,Ui.MUTED,false));}
         row.addView(label,new LinearLayout.LayoutParams(0,-2,1));
-        Switch s=new Switch(a);s.setChecked(checked);s.setContentDescription(title);s.setShowText(false);int[][] states={{android.R.attr.state_checked},{}};s.setThumbTintList(new ColorStateList(states,new int[]{Ui.ACCENT,0xffa7afa7}));s.setTrackTintList(new ColorStateList(states,new int[]{0xffb9d2c2,Ui.LINE}));row.addView(s);row.setOnClickListener(v->s.setChecked(!s.isChecked()));parent.addView(row);return s;
+        Switch s=new Switch(a);s.setChecked(checked);s.setContentDescription(title);s.setShowText(false);int[][] states={{android.R.attr.state_checked},{}};s.setThumbTintList(new ColorStateList(states,new int[]{Ui.ACCENT,0xff9297a2}));s.setTrackTintList(new ColorStateList(states,new int[]{0xffa8b8ff,Ui.LINE}));row.addView(s);row.setOnClickListener(v->s.setChecked(!s.isChecked()));parent.addView(row);return s;
     }
     static void show(Activity a,File game,String name,Runnable saved){
         final GameSettings settings;final ResourceLayers layers;final File resources;try{
@@ -54,8 +54,15 @@ final class SettingsDialog {
             GameEncoding.applyArchiveLanguage(layers,settings);
         }catch(IOException error){Toast.makeText(a,error.getMessage(),Toast.LENGTH_LONG).show();return;}
         Dialog dialog=new Dialog(a);dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);LinearLayout root=Ui.column(a);root.setBackground(Ui.shape(a,Ui.BG,24));
-        LinearLayout header=Ui.row(a);header.setPadding(Ui.dp(a,22),Ui.dp(a,22),Ui.dp(a,14),Ui.dp(a,16));LinearLayout heading=Ui.column(a);heading.addView(Ui.text(a,a.getString(R.string.game_settings),25,Ui.INK,true));Ui.space(heading,6);
-        TextView subtitle=Ui.text(a,name,12,Ui.MUTED,false);subtitle.setMaxLines(1);subtitle.setEllipsize(TextUtils.TruncateAt.END);heading.addView(subtitle);header.addView(heading,new LinearLayout.LayoutParams(0,-2,1));header.addView(Ui.iconButton(a,"back",a.getString(R.string.close_settings),dialog::dismiss));root.addView(header);
+        LinearLayout header=Ui.row(a);
+        header.setPadding(Ui.dp(a,18),Ui.dp(a,14),Ui.dp(a,8),Ui.dp(a,10));
+        LinearLayout heading=Ui.column(a);
+        TextView title=Ui.heading(a,a.getString(R.string.game_settings));
+        title.setTextSize(24);heading.addView(title);Ui.space(heading,4);
+        TextView subtitle=Ui.text(a,name,14,Ui.MUTED,false);
+        subtitle.setMaxLines(2);subtitle.setEllipsize(TextUtils.TruncateAt.END);heading.addView(subtitle);
+        header.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
+        header.addView(Ui.iconButton(a,"close",a.getString(R.string.close_settings),dialog::dismiss));root.addView(header);
         ScrollView scroll=new ScrollView(a);LinearLayout box=Ui.column(a);box.setPadding(Ui.dp(a,22),0,Ui.dp(a,22),Ui.dp(a,22));scroll.addView(box);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         LinearLayout text=group(a,box,a.getString(R.string.text_engine));
         List<ArchiveLanguage> languages=new ArrayList<>(layers.available());

@@ -41,6 +41,7 @@ done
     -shared -Wl,--no-undefined,--gc-sections,-soname,libopenbgi_compare.so,-z,max-page-size=16384 \
     "$@" "$lib" "$core" -landroid -llog \
     -o "$out/arm64-v8a/libopenbgi_compare.so"
+if [ "${ANDROID_BRIDGE_ONLY:-0}" = 1 ]; then exit 0; fi
 if [ "$variant" != compare ]; then
     ANDROID_PACKAGE_OUT="$out" ANDROID_STORAGE_VARIANT="$variant" \
         ANDROID_COMPARE_LIB_DIR="$out/arm64-v8a" sh "$root/tools/android/package-smoke.sh"

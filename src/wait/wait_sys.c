@@ -201,6 +201,19 @@ static int WaitWinMsg_Poll(Wait_t* w);
 static const WaitVtbl_t WaitWinMsg_Vtbl = {
 	WaitWinMsg_Destroy, WaitWinMsg_Poll, Wait_SetTimer, Wait_IsDirtyBase, Wait_OnMessage};
 
+#ifdef BGI_ANDROID
+uint32_t WaitSys_IdleTime(const Wait_t* w, uint32_t now, uint32_t maximum)
+{
+	if(w->msgHead || w->cancelled || w->dirty)
+		return 0;
+	if(w->vt == &WaitWinMsg_Vtbl)
+		return maximum;
+	if((w->vt == &WaitTimer_Vtbl || w->vt == &WaitTimerKey_Vtbl) && w->deadline > now)
+		return BGI_MIN(maximum, w->deadline - now);
+	return 0;
+}
+#endif
+
 // block until the window receives message number `msg` (subscribed through WinMsgWait_Register)
 Wait_t* WaitWinMsg_New(Thread_t* t, uint32_t msg)
 {

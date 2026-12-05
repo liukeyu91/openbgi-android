@@ -27,6 +27,9 @@
 #include "bgi/engine.h"
 #include "bgi/version.h"
 #include "bgi/os.h"
+#if defined(BGI_POSIX) && !defined(BGI_WASM)
+#include "bgi/os_posix.h"
+#endif
 
 /* Archive entry names are limited to 15 characters (the PackFile entry);
  * the builds with BURIKO ARC20 archives (1.573 on) allow 95.  A longer
@@ -92,6 +95,35 @@ int LoadFile_OpenArchiveView(FileView_t* view, const char* arc, const char* name
 	PathJoin(path,gAltDir,arc);
 	return ArcMgr_OpenView(gArcMgr,view,path,name);
 }
+
+#if defined(BGI_POSIX) && !defined(BGI_WASM)
+OsDiscRead_t* LoadFile_PrepareBitmapView(const char* arc, const char* name)
+{
+	OsDiscRead_t* pending = NULL;
+	char path[0x104];
+	if(!name || !*name || !Loader_BitmapPrefetchEnabled() || !OsPosix_DiscMounted())
+		return NULL;
+	if(File_PrepareDiscView(&pending, gBaseDir, name))
+		return pending;
+	if(!arc)
+	{
+		File_PrepareDiscView(&pending, gAltDir, name);
+		return pending;
+	}
+	/* Ordinary archive lookup still runs on the VM, including aliases and
+	 * errors. Candidate preparation touches only known physical paths. */
+	if(strlen(name) > (gEngine->gen >= GEN_1_573 ? 0x5fu : 15u))
+		return NULL;
+	if(snprintf(path, sizeof path, "%s%s", gBaseDir, arc) >= (int)sizeof path)
+		return NULL;
+	if(!OsPosix_PrepareDiscPath(path, &pending) && DriveReady(gAltDir))
+	{
+		if(snprintf(path, sizeof path, "%s%s", gAltDir, arc) < (int)sizeof path)
+			OsPosix_PrepareDiscPath(path, &pending);
+	}
+	return pending;
+}
+#endif
 
 /* Load a whole file into buf (which must be large enough: GetFileSize_
  * says how large), prompting for the disc until it is found, and decode
@@ -508,6 +540,8 @@ int ReloadArchive(const char* name)
 		PathJoin(path, gAltDir, name);
 		r = ArcMgr_Reset(gArcMgr, path);
 	}
+	if(!r)
+		Loader_InvalidatePrefetch();
 	return r != 0;
 }
 

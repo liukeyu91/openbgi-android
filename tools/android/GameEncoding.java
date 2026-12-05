@@ -55,7 +55,13 @@ final class GameEncoding {
         return settings;
     }
 
-    private static boolean resolveLanguage(ResourceLayers layers,GameSettings settings,boolean refresh) {
+    static void requireSelectedLanguage(ResourceLayers layers,GameSettings settings)throws IOException {
+        ArchiveLanguage selected=layers.resolve(settings.archiveLanguage);
+        if(!settings.archiveLanguage.isEmpty() && (selected==null || !settings.archiveLanguage.equals(selected.id)))
+            throw new IOException("选定的语言资源已缺失，请重新选择；不会自动切回原版或其他语言");
+    }
+    private static boolean resolveLanguage(ResourceLayers layers,GameSettings settings,boolean refresh)throws IOException {
+        requireSelectedLanguage(layers,settings);
         if(refresh&&settings.automaticEncoding){
             settings.encodingDetection="";
             settings.encodingDetectorVersion=0;

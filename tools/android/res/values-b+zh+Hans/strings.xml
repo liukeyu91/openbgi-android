@@ -85,6 +85,12 @@
     <string name="remove_library">"从游戏库移除"</string>
     <string name="delete_game">"删除游戏及存档"</string>
     <string name="compat_check">"兼容性检查"</string>
+    <string name="compat_export">"导出诊断"</string>
+    <string name="compat_export_privacy">"诊断导出默认不含个人路径、台词、存档或游戏资源。"</string>
+    <string name="compat_export_write_failed">"无法打开诊断文件进行写入"</string>
+    <string name="compat_export_done">"诊断已导出"</string>
+    <string name="compat_export_failed">"诊断导出失败，请重试。"</string>
+    <string name="compat_export_result_missing">"兼容性检查结果已失效，请重新打开兼容性检查后导出诊断。"</string>
     <string name="process_patch">"处理汉化补丁"</string>
     <string name="image_picker_failed">"无法打开图片选择器"</string>
     <string name="delete_game_exit">"请先退出正在运行的游戏，再删除游戏"</string>
@@ -264,7 +270,7 @@
     <string name="patch_not_needed">"未发现需要展开的汉化资源。"</string>
     <string name="patch_progress">"正在展开汉化资源：%1$d / %2$d"</string>
     <string name="compat_not_complete">"检查未完成"</string>
-    <string name="compat_findings">"发现 %1$d 种缺失或不支持的指令"</string>
+    <string name="compat_findings">"发现 %1$d 项兼容性提示"</string>
     <string name="compat_partial">"检查不完整"</string>
     <string name="compat_pass">"静态检查未发现缺失指令"</string>
     <string name="compat_recheck">"兼容性：需要重新检查"</string>
@@ -315,4 +321,14 @@
     <string name="patch_check_conflict">"文件路径冲突（%1$s）。每个路径只保留一个文件。"</string>
     <string name="patch_check_import">"无法读取或准备补丁（%1$s）。请检查压缩包和剩余空间。"</string>
     <string name="compat_container_unreadable">来源容器中无法读取的条目有 %1$d 个。</string>
+    <string name="shelf_title">视觉小说馆</string>
+    <string name="last_played">最近游玩</string>
+    <string name="compat_candidates">"根据 %1$d 个脚本推测的候选版本（OpenBGI Android，待验证）\n%2$s"</string>
+    <string name="compat_preferred">"根据脚本参数，建议优先尝试 %1$s"</string>
+    <string name="compat_mode_mismatch">"脚本可能使用此版本不支持的显示模式"</string>
+    <string name="compat_probe_source">"分析来源：%1$s · 选择来源：%2$s"</string>
+    <string name="compat_probe_outcome">"档案证据状态：%1$s"</string>
+    <string name="compat_probe_diagnostics">"分析失败 %1$d · 读取失败 %2$d · 预算跳过 %3$d · 无效报告 %4$d · 未保留证据 %5$d"</string>
+    <string name="compat_probe_reason">"%1$s：结构匹配 %2$d · 显示冲突 %3$d · 有效代码读取 %4$d · 优先 %5$s"</string>
+    <string name="compat_probe_evidence">"%1$s · %2$s · %3$s @ $%4$08X · 指令 $%5$04X · %6$s · 值 $%7$08X · 参数 %8$d · 可信度 %9$d"</string>
 </resources>

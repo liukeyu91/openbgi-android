@@ -181,6 +181,15 @@ uint32_t OS_FileRead(OsFile_t* f, void* buf, uint32_t n);        // bytes read, 
 uint32_t OS_FileWrite(OsFile_t* f, const void* buf, uint32_t n); // bytes written
 int OS_FileSeek(OsFile_t* f, uint32_t pos);                      // from the start; 1 = ok
 uint32_t OS_FileSize(OsFile_t* f);                               // bytes
+#if defined(BGI_POSIX) && !defined(BGI_WASM)
+typedef struct OsFileStamp
+{
+	uint64_t device, inode, size, offset, inflatedId;
+	int64_t modifiedSec, modifiedNs, changedSec, changedNs;
+} OsFileStamp_t;
+/* Identity of the opened backing file and the start of its readable slice. */
+int OsPosix_FileStamp(OsFile_t* f, OsFileStamp_t* stamp);
+#endif
 // the last-write time as a 64-bit FILETIME (100 ns units since 1601) in two dwords (lo, hi)
 int OS_FileGetTime(OsFile_t* f, uint32_t* lo, uint32_t* hi);
 int OS_FileSetTime(OsFile_t* f, uint32_t lo, uint32_t hi);
@@ -266,6 +275,10 @@ void OS_IdleSleep(void);
  * ms but waits at most 10 ms for it (so a longer idle sleep is capped at
  * 10 ms on the timer path). */
 void OS_IdleSleepMs(int ms);
+#ifdef BGI_ANDROID
+int OsAndroid_IdleUntilInput(unsigned usec);
+void OsAndroid_UrgentPresent(void);
+#endif
 
 // -------------------------------------------------------------------------
 // Threads and locks
@@ -284,6 +297,20 @@ typedef void (*OsThreadFn_t)(void* arg);
 #define OS_PRIO_HIGHEST 2                                             // THREAD_PRIORITY_HIGHEST
 OsThread_t* OS_ThreadStart(OsThreadFn_t fn, void* arg, int priority); // NULL when the thread could not be created
 void OS_ThreadJoin(OsThread_t* t);                                    // wait for the thread, free it; accepts NULL
+
+/* A binary event: a condition variable.  OS_EventWait must be called with `l`
+ * held; it releases the lock and sleeps until OS_EventSignal wakes it, then
+ * takes the lock again before returning (pthread_cond_wait).  OS_EventSignal
+ * wakes one waiter, OS_EventSignalAll every waiter.  A back end without
+ * threads returns NULL from OS_EventCreate, and a caller must then stay on
+ * one thread. */
+typedef struct OsEvent OsEvent_t;
+OsEvent_t* OS_EventCreate(void);
+void OS_EventDestroy(OsEvent_t* e);           // accepts NULL
+void OS_EventSignal(OsEvent_t* e);
+void OS_EventSignalAll(OsEvent_t* e);
+void OS_EventWait(OsEvent_t* e, OsLock_t* l); // release `l`, sleep, take it again
+
 int OS_CpuCount(void);                                                // processors online, at least 1
 int32_t OS_AtomicInc(volatile int32_t* p);                            // InterlockedIncrement: the new value
 int32_t OS_AtomicDec(volatile int32_t* p);                            // InterlockedDecrement: the new value

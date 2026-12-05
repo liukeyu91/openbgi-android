@@ -264,7 +264,7 @@
     <string name="patch_not_needed">"Aucun fichier de traduction à extraire."</string>
     <string name="patch_progress">"Extraction de la traduction : %1$d / %2$d"</string>
     <string name="compat_not_complete">"Vérification non terminée"</string>
-    <string name="compat_findings">"Types d’instructions manquants ou non pris en charge : %1$d"</string>
+    <string name="compat_findings">"Avertissements de compatibilité : %1$d"</string>
     <string name="compat_partial">"Vérification partielle"</string>
     <string name="compat_pass">"Aucune instruction manquante détectée."</string>
     <string name="compat_recheck">"Compatibilité : à revérifier"</string>
@@ -298,4 +298,9 @@
     <string name="patch_check_warning">"Avertissements"</string>
     <string name="patch_check_reject">"Correctif refusé"</string>
     <string name="compat_container_unreadable">Entrées illisibles dans l’archive source : %1$d.</string>
+    <string name="shelf_title">Romans visuels</string>
+    <string name="last_played">Dernière partie</string>
+    <string name="compat_candidates">"Profils possibles selon %1$d scripts (OpenBGI Android, à confirmer)\n%2$s"</string>
+    <string name="compat_preferred">"À essayer en priorité selon les paramètres : %1$s"</string>
+    <string name="compat_mode_mismatch">"Ce profil pourrait ne pas gérer un mode d’affichage"</string>
 </resources>

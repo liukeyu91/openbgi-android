@@ -730,6 +730,50 @@ static void TestEffectorGradient680(void)
 	Bmp_Free(&screen);
 }
 
+static void TestBitmapContentRevision(void)
+{
+	BmpMgr_t* previous = gBmpMgr;
+	gBmpMgr = BmpMgr_New(3);
+	CHECK(BmpMgr_ContentRevision(gBmpMgr, 0) == 0);
+	CHECK(BmpMgr_ContentRevision(gBmpMgr, -1) == 0);
+	CHECK(BmpMgr_Create(gBmpMgr, 0, 2, 2, PM_ARGB32));
+	CHECK(BmpMgr_Create(gBmpMgr, 1, 2, 2, PM_ARGB32));
+	CHECK(BmpMgr_Clear(gBmpMgr, 0, 0xff112233u));
+	CHECK(BmpMgr_Clear(gBmpMgr, 1, 0xffabcdefu));
+	int generation = BmpMgr_Generation(gBmpMgr, 0);
+	uint64_t revision = BmpMgr_ContentRevision(gBmpMgr, 0);
+	uint64_t source = BmpMgr_ContentRevision(gBmpMgr, 1);
+	Bmp_t view;
+	CHECK(BmpMgr_GetInfo(gBmpMgr, &view, 0));
+	CHECK(BmpMgr_ContentRevision(gBmpMgr, 0) == revision);
+	CHECK(BmpOp_Blit(0, 0, 0, 2, 0x80, 0) == 2);
+	CHECK(BmpOp_Blit(0, 10, 10, 1, 0x80, 0) == 6);
+	CHECK(BmpMgr_ContentRevision(gBmpMgr, 0) == revision);
+	CHECK(BmpOp_CopyRect(0, 0, 0, 1, 0, 0, 1, 1) == 0);
+	CHECK(BmpMgr_ContentRevision(gBmpMgr, 0) > revision);
+	CHECK(BmpMgr_ContentRevision(gBmpMgr, 1) == source);
+	CHECK(BmpMgr_Generation(gBmpMgr, 0) == generation);
+	CHECK(*(uint32_t*)view.pixels == 0xffabcdefu);
+	revision = BmpMgr_ContentRevision(gBmpMgr, 0);
+	CHECK(BmpMgr_SetMode(gBmpMgr, 0, PM_ARGB32) == 0);
+	CHECK(BmpMgr_ContentRevision(gBmpMgr, 0) == revision);
+	CHECK(BmpMgr_SetMode(gBmpMgr, 0, PM_RGB32) == 0);
+	CHECK(BmpMgr_ContentRevision(gBmpMgr, 0) > revision);
+	revision = BmpMgr_ContentRevision(gBmpMgr, 0);
+	gBmpMgr->keepGen = 1;
+	CHECK(BmpMgr_Create(gBmpMgr, 0, 3, 3, PM_RGB32));
+	CHECK(BmpMgr_Generation(gBmpMgr, 0) == generation);
+	CHECK(BmpMgr_ContentRevision(gBmpMgr, 0) > revision);
+	revision = BmpMgr_ContentRevision(gBmpMgr, 0);
+	CHECK(BmpMgr_FreeSlot(gBmpMgr, 0));
+	CHECK(BmpMgr_ContentRevision(gBmpMgr, 0) == 0);
+	CHECK(BmpMgr_Create(gBmpMgr, 0, 3, 3, PM_RGB32));
+	CHECK(BmpMgr_ContentRevision(gBmpMgr, 0) > revision);
+	CHECK(BmpMgr_Generation(gBmpMgr, 0) != generation);
+	BmpMgr_Delete(gBmpMgr);
+	gBmpMgr = previous;
+}
+
 // run every group; exit status 1 when any check failed
 int main(void)
 {
@@ -748,6 +792,7 @@ int main(void)
 	TestColourSubtract();
 	TestHiddenSwitch();
 	TestVirtualVisibility();
+	TestBitmapContentRevision();
 	if(gFails)
 	{
 		printf("%d failure(s)\n", gFails);

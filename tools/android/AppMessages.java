@@ -106,12 +106,22 @@ final class AppMessages {
     }
 
     static String compatibilityReport(Context context, ProgramCompatibility.Result result) {
-        String profile = result.profile.isEmpty() ? context.getString(R.string.compat_profile_unknown) : result.profile;
-        StringBuilder text = new StringBuilder(compatibilitySummary(context, result.status(), result.findings.size()))
-            .append("\n\n").append(context.getString(R.string.compat_profile, profile))
-            .append('\n').append(context.getString(R.string.compat_counts, result.checked, result.programs, result.instructions));
+        StringBuilder text = new StringBuilder(compatibilitySummary(context, result.status(), result.findings.size()));
+        if (result.candidates.isEmpty()) {
+            String profile = result.profile.isEmpty() ? context.getString(R.string.compat_profile_unknown) : result.profile;
+            text.append("\n\n").append(context.getString(R.string.compat_profile, profile));
+        }
+        if (!result.profile.isEmpty()) {
+            text.append('\n').append(context.getString(R.string.compat_counts, result.checked, result.programs, result.instructions));
+        }
         if (!result.error.isEmpty()) text.append('\n').append(result.error);
-        if (result.profile.isEmpty()) text.append('\n').append(context.getString(R.string.compat_choose_profile));
+        if (!result.candidates.isEmpty()) {
+            if (!result.preferred.isEmpty()) text.append("\n\n").append(context.getString(
+                R.string.compat_preferred, String.join(", ",result.preferred)));
+            text.append("\n\n").append(context.getString(R.string.compat_candidates, result.samples,
+                String.join(", ",result.candidates)));
+        }
+        if (result.profile.isEmpty() || !result.candidates.isEmpty()) text.append('\n').append(context.getString(R.string.compat_choose_profile));
         int shown = 0;
         for (ProgramCompatibility.Finding finding : result.findings.values()) {
             if (shown++ == ProgramCompatibility.MAX_DETAILS) {
@@ -120,6 +130,7 @@ final class AppMessages {
             }
             String opcode = String.format(Locale.ROOT, finding.opcode > 255 ? "$%04X" : "$%02X", finding.opcode);
             int reason = finding.kind == 1 ? R.string.compat_not_implemented
+                : finding.kind == 4 ? R.string.compat_mode_mismatch
                 : finding.kind == 3 ? R.string.compat_external : R.string.compat_unsupported;
             text.append("\n\n").append(context.getString(R.string.compat_finding, opcode, context.getString(reason)));
             for (String location : finding.locations) text.append('\n').append(location);
@@ -135,6 +146,24 @@ final class AppMessages {
         if (result.problems > 0) {
             text.append('\n').append(context.getString(R.string.compat_problems, result.problems));
             for (String location : result.problemLocations) text.append('\n').append(location);
+        }
+        text.append("\n\n").append(context.getString(R.string.compat_probe_source,
+            "openbgi-android/static", result.selectionSource));
+        text.append('\n').append(context.getString(R.string.compat_probe_outcome, result.outcome.name()));
+        text.append('\n').append(context.getString(R.string.compat_probe_diagnostics,
+            result.failedAnalyses,result.readFailures,result.budgetSkips,result.protocolErrors,result.evidenceTruncated));
+        for (ProgramCompatibility.CandidateReason reason : result.candidateReasons) {
+            text.append('\n').append(context.getString(R.string.compat_probe_reason,reason.profile,
+                reason.structuralMatches,reason.modeMismatch,reason.validCodeReads,Boolean.toString(reason.preferred)));
+        }
+        for(String diagnostic:result.protocolDiagnostics)text.append('\n').append(diagnostic);
+        int evidenceShown=0;
+        for (ProgramCompatibility.Evidence evidence : result.evidence) {
+            if(evidenceShown++==ProgramCompatibility.MAX_DETAILS){text.append('\n').append(context.getString(R.string.compat_more));break;}
+            text.append("\n\n").append(context.getString(R.string.compat_probe_evidence,evidence.profile,
+                evidence.logicalName,evidence.sha256,evidence.offset,evidence.opcode,evidence.capability,
+                evidence.value,evidence.aux,evidence.confidence));
+            text.append('\n').append(evidence.source);
         }
         if (result.limited) text.append('\n').append(context.getString(R.string.compat_limited));
         return text.append("\n\n").append(context.getString(R.string.compat_scope)).toString();

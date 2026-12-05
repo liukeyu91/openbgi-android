@@ -193,7 +193,7 @@ uint32_t Gfx_SplitCopyJobs(Rect_t* out, const Rect_t* r, uint32_t pixelsPerJob)
 
 	if(rowsPer == 0)
 		rowsPer = 1;
-	count = (height + rowsPer) / rowsPer;
+	count = height / rowsPer + 1;
 	if(out && count > 0)
 	{
 		remaining = height + 1;
@@ -256,7 +256,8 @@ void Gfx_UpdateScaled(Gfx_t* g, int count, const Rect_t* rects)
 		p += Gfx_SplitCopyJobs(p, &mapped[i], ppj);
 
 	WorkerPool_SetCallback(g->pool, CopyJobThunk, g);
-	WorkerPool_Run(g->pool, 1);
+	// Mapped rectangles can overlap after scaling.
+	WorkerPool_Run(g->pool, 0, (int)total);
 	WorkerPool_SetCallback(g->pool, NULL, NULL);
 	BGI_Free(g->copyJobs);
 	BGI_Free(mapped);
@@ -343,6 +344,7 @@ int Gfx_SnapshotOffset(Gfx_t* g, int bmpNo, int x, int y, int prio)
 		return 2;
 	if(dst.mode != PM_RGB32)
 		return 1;
+	BmpMgr_MarkChanged(gGfxBmpMgr, bmpNo);
 	Bmp_Fill(&dst, NULL, 0);
 	Compositor_SnapshotOffset(g->comp, &dst, x, y, prio);
 	return 0;

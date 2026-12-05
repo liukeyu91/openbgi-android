@@ -11,11 +11,15 @@ import java.io.*;
 interface Blob {
     long size();
 
+    /** Native file identity for bounded cache validation; null for container entries. */
+    default File nativeFile() { return null; }
+
     /** `length` bytes from `offset`; throws EOFException when the range is short. */
     byte[] read(long offset, int length) throws IOException;
 
     static Blob file(File file) {
         return new Blob() {
+            public File nativeFile() { return file; }
             long size = -1;
             public long size() { if (size < 0) size = file.length(); return size; }
             public byte[] read(long offset, int length) throws IOException {

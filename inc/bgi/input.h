@@ -52,6 +52,9 @@ void Input_CountPress(int vk); // counter only (knob clicks)
 // ---- switches ("80 10", "80 14", "80 15", "80 1E") ---------------------
 void Set_InputEnable(int on);
 void Set_SkipKeyEnable(int on);
+#ifdef BGI_ANDROID
+int Input_SkipForDisplay(void); // observes skip without consuming triggers
+#endif
 void Set_SkipLatch(int on);
 int Input_SetSwapButtons(uint32_t v); // 0 or 1; returns 1 when accepted
 int Input_SwapButtons(void);

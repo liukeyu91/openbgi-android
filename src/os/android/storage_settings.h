@@ -7,7 +7,12 @@ typedef struct {
     int scale;
 } AndroidGameSettings_t;
 
-/* Read the settings of the entry selected by OsAndroid_InitStorage. */
+/* Syntax only: custom profiles may be loaded later by Engine_Main. */
+int OsAndroid_ValidateLaunchPlan(const char* profile, const char* encoding,
+    const char* language, int upstream);
+
+/* Read the settings of the entry selected by OsAndroid_InitStorage.
+ * On Android an immutable launch plan overrides disk settings when present. */
 void OsAndroid_ReadGameSettings(AndroidGameSettings_t* settings);
 
 #endif

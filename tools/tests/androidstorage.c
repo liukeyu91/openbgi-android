@@ -64,7 +64,13 @@ int main(void){
     CHECK(!strcmp(options,"--text-encoding=big5 --engine=1.616 --archive-language=tc"));
     put(path,"encoding=big5\narchiveLanguage=tc\nprofile=99.99\n");
     OsAndroid_EngineOptions(options,sizeof options);
-    CHECK(!strcmp(options,"--text-encoding=big5 --archive-language=tc"));
+    CHECK(!strcmp(options,"--text-encoding=big5 --engine=99.99 --archive-language=tc"));
+    CHECK(!OsAndroid_EngineOptions(options,4) && !options[0]);
+    CHECK(OsAndroid_ValidateLaunchPlan("1.659","utf8","",0));
+    CHECK(!OsAndroid_ValidateLaunchPlan("auto","utf8","",0));
+    CHECK(OsAndroid_ValidateLaunchPlan("auto","utf8","tc",1));
+    CHECK(!OsAndroid_ValidateLaunchPlan("1.659","invalid","",0));
+    CHECK(!OsAndroid_ValidateLaunchPlan("1.659","sjis","jp",0));
     CHECK(unlink(path)==0);
     {
         char patches[PATH_MAX], patch[PATH_MAX], active[PATH_MAX];

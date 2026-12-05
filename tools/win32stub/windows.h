@@ -453,5 +453,18 @@ HRESULT IPersistFile_Save(IPersistFile*, LPCWSTR, BOOL);
 HRESULT IGraphBuilder_RenderFile(IGraphBuilder*, LPCWSTR, LPCWSTR);
 FILE* _wfopen(const wchar_t*, const wchar_t*);
 
+void InitializeCriticalSection(CRITICAL_SECTION*);
+void DeleteCriticalSection(CRITICAL_SECTION*);
+void EnterCriticalSection(CRITICAL_SECTION*);
+void LeaveCriticalSection(CRITICAL_SECTION*);
+struct _SECURITY_ATTRIBUTES;
+HANDLE CreateThread(struct _SECURITY_ATTRIBUTES*, size_t, LPTHREAD_START_ROUTINE, LPVOID, DWORD, DWORD*);
+BOOL SetThreadPriority(HANDLE, int);
+DWORD WaitForSingleObject(HANDLE, DWORD);
+BOOL CloseHandle(HANDLE);
+void GetSystemInfo(SYSTEM_INFO*);
+LONG InterlockedIncrement(volatile LONG*);
+LONG InterlockedDecrement(volatile LONG*);
+
 #include "autogen.h"
 #endif

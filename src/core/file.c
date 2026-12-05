@@ -13,6 +13,9 @@
 #include "bgi/file.h"
 #include "bgi/strutil.h"
 #include "bgi/os.h"
+#if defined(BGI_POSIX) && !defined(BGI_WASM)
+#include "bgi/os_posix.h"
+#endif
 
 // ---- File_t -------------------------------------------------------------------------------
 
@@ -176,6 +179,25 @@ int File_OpenView(FileView_t* view, const char* dir, const char* name)
 	}
 	return 0;
 }
+
+#if defined(BGI_POSIX) && !defined(BGI_WASM)
+int File_PrepareDiscView(OsDiscRead_t** pending, const char* dir, const char* name)
+{
+	char path[0x104];
+	if(name[0]=='\\' || name[1]==':')
+		return OsPosix_PrepareDiscPath(name, pending);
+	snprintf(path, sizeof path, "%s%s", dir, name);
+	if(OsPosix_PrepareDiscPath(path, pending))
+		return 1;
+	for(SearchNode_t* search = gFileSearchOn ? gSearchList : NULL; search; search = search->next)
+	{
+		snprintf(path, sizeof path, "%s%s\\%s", dir, search->name, name);
+		if(OsPosix_PrepareDiscPath(path, pending))
+			return 1;
+	}
+	return 0;
+}
+#endif
 
 // The whole of a loose file into buf; the bytes read, 0 when it could not be read.
 uint32_t ReadWholeFile(void* buf, const char* dir, const char* name)

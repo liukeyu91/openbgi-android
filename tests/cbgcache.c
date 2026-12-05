@@ -50,8 +50,10 @@ static void Depth(int bpp)
     memset(got, 0xc7, sizeof got);
     CHECK(BGI_CbgDecodeCached(copy, size, got) == 0 && calls == 3);
     CHECK(!memcmp(expected, got, sizeof got));
+    unsigned previousEpoch = BGI_CbgCacheEpoch();
     BGI_CbgCacheClear();
-    CHECK(BGI_CbgDecodeCached(copy, size, got) == 0 && calls == 4);
+    CHECK(BGI_CbgDecodeCachedAtEpoch(copy, size, got, previousEpoch) == 0 && calls == 4);
+    CHECK(BGI_CbgDecodeCached(copy, size, got) == 0 && calls == 5);
     BGI_CbgCacheSetLimit(0);
     before = calls;
     CHECK(BGI_CbgDecodeCached(copy, size, got) == 0);

@@ -264,7 +264,7 @@
     <string name="patch_not_needed">"No hay archivos de traducción que extraer."</string>
     <string name="patch_progress">"Extrayendo traducción: %1$d / %2$d"</string>
     <string name="compat_not_complete">"Comprobación sin completar"</string>
-    <string name="compat_findings">"Tipos de instrucción ausentes o incompatibles: %1$d"</string>
+    <string name="compat_findings">"Avisos de compatibilidad: %1$d"</string>
     <string name="compat_partial">"Comprobación parcial"</string>
     <string name="compat_pass">"No se detectaron instrucciones ausentes."</string>
     <string name="compat_recheck">"Compatibilidad: volver a comprobar"</string>
@@ -298,4 +298,9 @@
     <string name="patch_check_warning">"Advertencias"</string>
     <string name="patch_check_reject">"Parche rechazado"</string>
     <string name="compat_container_unreadable">Entradas ilegibles en el archivo de origen: %1$d.</string>
+    <string name="shelf_title">Novelas visuales</string>
+    <string name="last_played">Jugado recientemente</string>
+    <string name="compat_candidates">"Perfiles posibles según %1$d scripts (OpenBGI Android, sin confirmar)\n%2$s"</string>
+    <string name="compat_preferred">"Probar primero según los parámetros: %1$s"</string>
+    <string name="compat_mode_mismatch">"Puede que este perfil no admita un modo de pantalla"</string>
 </resources>

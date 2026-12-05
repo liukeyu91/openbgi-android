@@ -11,6 +11,26 @@
 
 #define CHECK(v) do { if(!(v)) { fprintf(stderr,"posixpaths:%d: %s\n",__LINE__,#v); exit(1); } } while(0)
 char gPosixExeDir[PATH_MAX];
+static unsigned gHoldInflate, gInflates;
+uint8_t* __real_Zip_EntryBytes(const VolIn_t*, const VolEntry_t*, size_t*);
+static void PauseOneMs(void)
+{
+    const struct timespec delay = {0, 1000000};
+    nanosleep(&delay, NULL);
+}
+uint8_t* __wrap_Zip_EntryBytes(const VolIn_t* file, const VolEntry_t* entry, size_t* size)
+{
+    __atomic_add_fetch(&gInflates, 1, __ATOMIC_RELEASE);
+    while(__atomic_load_n(&gHoldInflate, __ATOMIC_ACQUIRE))
+        PauseOneMs();
+    return __real_Zip_EntryBytes(file, entry, size);
+}
+static void WaitDiscRead(OsDiscRead_t* pending)
+{
+    for(int i = 0; !OsPosix_DiscReadReady(pending) && i < 5000; ++i)
+        PauseOneMs();
+    CHECK(OsPosix_DiscReadReady(pending));
+}
 // These tests isolate path matching; encoding conversion has its own tests.
 void OsPosix_SjisToUtf8(const char* in,char* out,size_t n){snprintf(out,n,"%s",in);}
 size_t OS_SjisToUtf8(const char* in,char* out,size_t n){OsPosix_SjisToUtf8(in,out,n);return strlen(out);}
@@ -447,18 +467,39 @@ static void ReadZip(void)
     CHECK(OsPosix_SetArchiveLanguage("cn"));
     ExpectArchive("system.arc", 'c');
     CHECK(OsPosix_SetArchiveLanguage(""));
+    OsPosix_ClearDiscCache();
+    OsDiscRead_t *leader = NULL, *follower = NULL;
+    unsigned before = __atomic_load_n(&gInflates, __ATOMIC_ACQUIRE);
+    __atomic_store_n(&gHoldInflate, 1, __ATOMIC_RELEASE);
+    CHECK(OsPosix_PrepareDiscPath("C:\\system.arc", &leader) && leader && !OsPosix_DiscReadReady(leader));
+    CHECK(OsPosix_PrepareDiscPath("C:\\system.arc", &follower) && follower == leader);
+    OsPosix_ReleaseDiscRead(leader);
+    __atomic_store_n(&gHoldInflate, 0, __ATOMIC_RELEASE);
+    WaitDiscRead(follower);
+    CHECK(__atomic_load_n(&gInflates, __ATOMIC_ACQUIRE) == before + 1);
+    OsPosix_ReleaseDiscRead(follower);
     /* A deflated entry reads, sizes and seeks through the file services. */
     file = OS_FileOpenRead("C:\\system.arc");
     CHECK(file && OS_FileSize(file) == strlen(kArcText) && OS_FileRead(file, buf, sizeof buf) == strlen(kArcText) &&
         !memcmp(buf, kArcText, strlen(kArcText)));
     CHECK(OS_FileSeek(file, 5) && OS_FileRead(file, buf, 3) == 3 && !memcmp(buf, "ted", 3));
     CHECK(!OS_FileWrite(file, "x", 1) && !OS_FileSetTime(file, 0, 0));
-    OS_FileClose(file);
-    /* The decompressed copy outlives the mount, as a stored entry's descriptor does. */
-    file = OS_FileOpenRead("C:\\system.arc");
+    OsFileStamp_t first, second, remounted;
+    OsFile_t* other = OS_FileOpenRead("C:\\system.arc");
+    CHECK(other && OsPosix_FileStamp(file, &first) && OsPosix_FileStamp(other, &second) &&
+        first.inflatedId && first.inflatedId == second.inflatedId);
+    CHECK(OS_FileRead(other, buf, 4) == 4 && !memcmp(buf, "defl", 4));
+    CHECK(OS_FileSeek(file, 0));
+    OS_FileClose(other);
+    /* An open reader keeps the decoded snapshot through trim and unmount. */
+    OsPosix_ClearDiscCache();
     CHECK(file && OsPosix_MountDisc(NULL) && OS_FileRead(file, buf, 4) == 4 && !memcmp(buf, "defl", 4));
-    OS_FileClose(file);
     CHECK(OsPosix_MountDisc("fixture.zip"));
+    other = OS_FileOpenRead("C:\\system.arc");
+    CHECK(other && OsPosix_FileStamp(other, &remounted) &&
+        remounted.inflatedId && remounted.inflatedId != first.inflatedId);
+    OS_FileClose(other);
+    OS_FileClose(file);
     CHECK(OS_FileCopy("C:\\media\\data.dat", "zip-copy.dat", 1));
     file = OS_FileOpenRead("zip-copy.dat");
     CHECK(file && OS_FileSize(file) == 9 && OS_FileRead(file, buf, 16) == 9 && !memcmp(buf, "data-data", 9));
@@ -513,6 +554,47 @@ static void ReadZip64(void)
     puts("PASS posixpaths: ZIP64 directory and stored/deflated entries beyond 4 GiB");
 }
 
+static void ReadZipPrediction(void)
+{
+    static const ZipSpec_t files[] = {
+        {"IPL._BP", "o", 0, 0, 0, 0},
+        {"A.CBG", "a", 8, 0, 0, 0}, {"B.CBG", "b", 8, 0, 0, 0},
+        {"C.CBG", "c", 8, 0, 0, 0}, {"D.CBG", "d", 8, 0, 0, 0}, {"E.CBG", "e", 8, 0, 0, 0},
+    };
+    WriteZip("prediction.zip", files, sizeof files / sizeof files[0], 0, 0);
+    CHECK(OsPosix_MountDisc("prediction.zip"));
+    const char* a = "C:\\a.cbg";
+    const char* b = "C:\\b.cbg";
+    // Fill the cache, then issue two real A-to-B transitions.
+    ExpectArchive(a, 'a');
+    ExpectArchive(b, 'b');
+    for(int i = 0; i < 2; ++i)
+    {
+        OsDiscRead_t* ready = NULL;
+        CHECK(OsPosix_PrepareDiscPath(a, &ready) && !ready);
+        CHECK(OsPosix_PrepareDiscPath(b, &ready) && !ready);
+    }
+    ExpectArchive(a, 'a'); // Keep A warm while B gets evicted.
+    ExpectArchive("C:\\c.cbg", 'c');
+    ExpectArchive("C:\\d.cbg", 'd');
+    ExpectArchive("C:\\e.cbg", 'e');
+    unsigned prior = __atomic_load_n(&gInflates, __ATOMIC_ACQUIRE);
+    __atomic_store_n(&gHoldInflate, 1, __ATOMIC_RELEASE);
+    OsDiscRead_t* ready = NULL;
+    CHECK(OsPosix_PrepareDiscPath(a, &ready) && !ready);
+    for(int i = 0; __atomic_load_n(&gInflates, __ATOMIC_ACQUIRE) == prior && i < 5000; ++i)
+        PauseOneMs();
+    CHECK(__atomic_load_n(&gInflates, __ATOMIC_ACQUIRE) == prior + 1);
+    CHECK(OsPosix_PrepareDiscPath(b, &ready) && ready && !OsPosix_DiscReadReady(ready));
+    __atomic_store_n(&gHoldInflate, 0, __ATOMIC_RELEASE);
+    WaitDiscRead(ready);
+    ExpectArchive(b, 'b');
+    OsPosix_ReleaseDiscRead(ready);
+    CHECK(__atomic_load_n(&gInflates, __ATOMIC_ACQUIRE) == prior + 1);
+    CHECK(OsPosix_MountDisc(NULL) && !unlink("prediction.zip"));
+    puts("PASS posixpaths: repeated ZIP transitions prefetch one evicted entry");
+}
+
 static void ReadHighlyCompressedZip(void)
 {
     char contents[4097], readback[4096];
@@ -526,6 +608,16 @@ static void ReadHighlyCompressedZip(void)
     OsFile_t* file = OS_FileOpenRead("C:\\system.arc");
     CHECK(file && OS_FileRead(file, readback, sizeof readback) == sizeof readback);
     CHECK(!memcmp(readback, contents, sizeof readback));
+    const VolEntry_t* entry = Disc_Find("system.arc");
+    FILE* changed = fopen("compressed.zip", "r+b");
+    CHECK(entry && changed && !fseeko(changed, (off_t)entry->data, SEEK_SET));
+    CHECK(fputc(7, changed) != EOF && !fflush(changed)); // reserved DEFLATE block type
+    struct timespec times[2] = {st.st_atim, st.st_mtim};
+    ++times[1].tv_sec;
+    CHECK(!futimens(fileno(changed), times) && !fclose(changed));
+    CHECK(!OS_FileOpenRead("C:\\system.arc"));
+    CHECK(OS_FileSeek(file, 0) && OS_FileRead(file, readback, sizeof readback) == sizeof readback &&
+        !memcmp(readback, contents, sizeof readback));
     OS_FileClose(file);
     CHECK(OsPosix_MountDisc(NULL) && !unlink("compressed.zip"));
     puts("PASS posixpaths: a deflated resource larger than its entire ZIP");
@@ -649,6 +741,7 @@ int main(void)
     ReadDisc();
     ReadZip();
     ReadZip64();
+    ReadZipPrediction();
     ReadHighlyCompressedZip();
     ReadLocalizedZip();
     ReadLocalizedDisc();

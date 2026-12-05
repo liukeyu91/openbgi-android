@@ -42,6 +42,43 @@ public final class PatchCpkTest {
         return new byte[][]{archive,sidecar};
     }
 
+    // Independent encoder: reverse the rotation/XOR rather than using reader helpers.
+    static void inverseTransform(byte[] bytes,int start,int length) {
+        int state=207;
+        for(int i=0;i<length;i++) {
+            int value=(bytes[start+i]&255)^(state&255);
+            bytes[start+i]=(byte)((value>>>1)|((value&1)<<7));
+            state+=length-i;
+        }
+    }
+
+    static byte[][] fixture(String name,byte[] data,boolean trailing,int adjustment,boolean transformed) throws IOException {
+        if(!transformed)return fixture(name,data,trailing,adjustment);
+        return transformedFixture(name.getBytes(java.nio.charset.Charset.forName("GBK")),data,trailing,adjustment);
+    }
+
+    static byte[][] transformedFixture(byte[] encodedName,byte[] data,boolean trailing,int adjustment) throws IOException {
+        byte[] complemented=data.clone();for(int i=0;i<complemented.length;i++)complemented[i]=(byte)~complemented[i];
+        byte[][] pair=fixture("placeholder",complemented,trailing,adjustment);
+        byte[] key=pair[1],archive=pair[0],period={32,34,16,18};
+        for(int i=0;i<key.length;i++)key[i]^=19;
+        // Unwrap legacy index, then independently encode transformed metadata/payload.
+        for(int i=0;i<44;i++)archive[140+i]^=key[40+i%32];
+        Arrays.fill(archive,140,172,(byte)0);
+        System.arraycopy(encodedName,0,archive,140,encodedName.length);
+        long stored=PatchCpk.u32(archive,176),field32=PatchCpk.u32(archive,172)^stored;
+        put(archive,172,field32);put(archive,176,stored^207);put(archive,180,field32);
+        for(int i=184;i<archive.length;i++)archive[i]=(byte)~archive[i];
+        inverseTransform(archive,140,44);
+        for(int i=0;i<44;i++)archive[140+i]^=key[40+i%32];
+        inverseTransform(archive,140,44);
+        inverseTransform(key,40,72);
+        for(int i=0;i<72;i++)key[40+i]^=period[i%4];
+        inverseTransform(key,40,72);
+        for(int i=0;i<40;i++)key[i]^=period[i%4];
+        return pair;
+    }
+
     static void write(Path root,byte[][] pair) throws IOException { Files.write(root.resolve("toy.cpk"),pair[0]);Files.write(root.resolve("toy.key"),pair[1]); }
     static PatchCpk open(Path root) throws IOException { return PatchCpk.open(root.resolve("toy.cpk").toFile(),root.resolve("toy.key").toFile()); }
     interface Failing { void run() throws IOException; }
@@ -60,30 +97,47 @@ public final class PatchCpkTest {
                 check(cpk.entries.size()==1&&cpk.entries.get(0).name.equals("intro"),"Independent fixture index");
                 check(new String(cpk.read(cpk.entries.get(0)),StandardCharsets.UTF_8).equals("Synthetic 中文"),"Independent fixture payload");
             }
+            check(!PatchCpk.supportedKeyHeader(new byte[3])&&!PatchCpk.supportedKeyHeader(new byte[4]),"Unknown/truncated key magic");
+            for(boolean transformed:new boolean[]{false,true}) {
             for(int size:new int[]{0,1,15,16,17,65535,65536,65537,150123}) {
-                byte[] data=new byte[size];new Random(7381+size).nextBytes(data);write(root,fixture("intro",data,false,0));
+                byte[] data=new byte[size];new Random(7381+size).nextBytes(data);write(root,fixture("intro",data,false,0,transformed));
                 try(PatchCpk cpk=open(root)) { check(Arrays.equals(cpk.read(cpk.entries.get(0)),data),"Chunk boundary "+size); }
             }
             for(String name:new String[]{"../escape","..\\escape","C:escape","CON","intro.",""}) {
-                write(root,fixture(name,new byte[]{1},false,0));reject(()->{try(PatchCpk ignored=open(root)) {}});
+                write(root,fixture(name,new byte[]{1},false,0,transformed));reject(()->{try(PatchCpk ignored=open(root)) {}});
             }
-            byte[][] pair=fixture("intro",new byte[]{1,2,3},false,0);pair[1][0]^=1;write(root,pair);
+            byte[][] pair=fixture("intro",new byte[]{1,2,3},false,0,transformed);pair[1][0]^=1;write(root,pair);
             reject(()->{try(PatchCpk ignored=open(root)) {}});
-            pair=fixture("intro",new byte[]{1,2,3},false,0);pair[1][80]^=1;write(root,pair);
+            pair=fixture("intro",new byte[]{1,2,3},false,0,transformed);pair[1][80]^=1;write(root,pair);
             reject(()->{try(PatchCpk cpk=open(root)) {cpk.read(cpk.entries.get(0));}});
             for(int adjustment:new int[]{-1,1}) {
-                write(root,fixture("intro",new byte[]{1,2,3},false,adjustment));
+                write(root,fixture("intro",new byte[]{1,2,3},false,adjustment,transformed));
                 reject(()->{try(PatchCpk cpk=open(root)) {cpk.read(cpk.entries.get(0));}});
             }
-            write(root,fixture("intro",new byte[]{1,2,3},true,0));
+            write(root,fixture("intro",new byte[]{1,2,3},true,0,transformed));
             reject(()->{try(PatchCpk cpk=open(root)) {cpk.read(cpk.entries.get(0));}});
-            pair=fixture("intro",new byte[]{1,2,3},false,0);pair[0]=Arrays.copyOf(pair[0],pair[0].length-1);write(root,pair);
+            pair=fixture("intro",new byte[]{1,2,3},false,0,transformed);pair[0]=Arrays.copyOf(pair[0],pair[0].length-1);write(root,pair);
             reject(()->{try(PatchCpk ignored=open(root)) {}});
-            pair=fixture("intro",new byte[]{1,2,3},false,0);pair[1][4]^=1;write(root,pair);
+            pair=fixture("intro",new byte[]{1,2,3},false,0,transformed);pair[1][4]^=1;write(root,pair);
             reject(()->{try(PatchCpk ignored=open(root)) {}});
-            write(root,fixture("intro",new byte[]{1,2,3},false,0));
+            write(root,fixture("intro",new byte[]{1,2,3},false,0,transformed));
             PatchCpk cpk=open(root);PatchCpk.Entry entry=cpk.entries.get(0);cpk.close();reject(()->cpk.read(entry));
-            System.out.println("PATCH_CPK_PASS: RFC/CMAC/independent CPK vectors, chunk boundaries, bad keys/ranges/names/lengths/trailing data");
+            pair=fixture("intro",new byte[]{1},false,0,transformed);pair[1]=Arrays.copyOf(pair[1],111);write(root,pair);
+            reject(()->{try(PatchCpk ignored=open(root)) {}});
+            pair=fixture("intro",new byte[]{1},false,0,transformed);pair[1]=Arrays.copyOf(pair[1],39);write(root,pair);
+            reject(()->{try(PatchCpk ignored=open(root)) {}});
+            pair=fixture("intro",new byte[]{1},false,0,transformed);
+            put(pair[1],4,(PatchCpk.MAX_ENTRIES+1L)^(transformed?0x12102220L:0x13131313L));write(root,pair);
+            reject(()->{try(PatchCpk ignored=open(root)) {}});
+            }
+            write(root,fixture("恋色.png",new byte[]{1,2,3},false,0,true));
+            try(PatchCpk cpk=open(root)) { check(cpk.entries.get(0).name.equals("恋色.png")&&Arrays.equals(cpk.read(cpk.entries.get(0)),new byte[]{1,2,3}),"Strict GBK name and complemented payload"); }
+            for(byte[] unsafe:new byte[][]{{(byte)0x81}, {'a',31}, {'a',127}, {'a','/'}, {'a','\\'}, {'a',':'}}) {
+                write(root,transformedFixture(unsafe,new byte[]{1},false,0));reject(()->{try(PatchCpk ignored=open(root)) {}});
+            }
+            write(root,transformedFixture(new byte[]{'a',0,'/'},new byte[]{1},false,0));
+            try(PatchCpk cpk=open(root)) { check(cpk.entries.get(0).name.equals("a"),"NUL terminates name before unused tail"); }
+            System.out.println("PATCH_CPK_PASS: both envelopes, RFC/CMAC/independent CPK vectors, chunk boundaries, strict GBK names, bad keys/ranges/names/lengths/trailing data/budgets");
         } finally {
             Files.deleteIfExists(root.resolve("toy.cpk"));Files.deleteIfExists(root.resolve("toy.key"));Files.deleteIfExists(root);
         }

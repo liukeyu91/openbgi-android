@@ -508,6 +508,21 @@ int Input_CheckSkip(void)
 	return 0;
 }
 
+#ifdef BGI_ANDROID
+int Input_SkipForDisplay(void)
+{
+	if(!gSkipKeyEnable || !gInputEnable || !Window_IsActive() || !Window_IsRestored())
+		return 0;
+	if(gSkipLatch)
+		return 1;
+	if(!gSkipFlushed)
+		for(const uint32_t* key = gSkipKeys; *key; ++key)
+			if(GetKeyStateEx((int)*key) & 0x8000)
+				return 1;
+	return 0;
+}
+#endif
+
 // -------------------------------------------------------------------------
 // layers
 // -------------------------------------------------------------------------

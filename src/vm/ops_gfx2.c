@@ -449,7 +449,7 @@ static int Opcode_Gfx2_BmpDrawTextStyled(Thread_t* t)
 	r = BmpOp_DrawText(bmp, &lines, x, y, str, parseTags, tags, fontNo, size, widthPct, bold, prop, hang, spacing, colour,
 		rubyColour, style);
 	Gfx2_TextResult(t, r, bmp, fontNo, size, widthPct);
-	Thread_Push(t, gEngine->screenModes == 16 ? TextMetrics_Save() : (uint32_t)lines);
+	Thread_Push(t, gEngine->richTextMetrics ? TextMetrics_Save() : (uint32_t)lines);
 	return 0;
 }
 
@@ -471,7 +471,6 @@ static int Opcode_Gfx2_PreloadImage(Thread_t* t)
 {
 	const char* name = (const char*)PopPtr(t);
 	const char* arc = (const char*)PopPtr(t);
-	RawImageHeader_t header;
 	Wait_t* wait;
 	if(!name)
 		ScriptError(MSG_LOAD_NULL_NAME, t);
@@ -482,8 +481,7 @@ static int Opcode_Gfx2_PreloadImage(Thread_t* t)
 		return 2;
 	}
 	// The loader sizes its decoded buffer; preload only needs the header.
-	if(LoadFileRangeDecoded(&header, arc, name, 0, sizeof header) != 0 ||
-		(!BGI_IsCbg(&header) && header.bpp % 8 != 0))
+	if(!Loader_CheckBitmapPreload(arc, name))
 		GFX_ERROR(t, MSG_NOT_BG_FILE, arc, name);
 	return 0;
 }
@@ -522,9 +520,10 @@ static int Opcode_Gfx2_BmpGetPixel(Thread_t* t)
 	return 0;
 }
 
-static int Opcode_Gfx2_PreloadClear(Thread_t* t) // 92 15 (1.494 on): → ; empty the image cache (nothing to do here)
+static int Opcode_Gfx2_PreloadClear(Thread_t* t) // 92 15 (1.494 on): → ; empty the image cache
 {
 	BGI_UNUSED(t);
+	Loader_InvalidatePrefetch();
 	return 0;
 }
 
@@ -618,7 +617,7 @@ static int Opcode_Gfx2_TextLayoutParam(Thread_t* t)
 {
 	uint32_t no;
 	int32_t* out;
-	if(gEngine->screenModes == 16)
+	if(gEngine->textLayoutQueryReversed)
 	{
 		no = Thread_Pop(t);
 		out = (int32_t*)PopPtr(t);

@@ -52,7 +52,11 @@ int Bg8_SetBitmap(Bg8_t* b, int bmp)
 	if(!BgGetInfo(&info, bmp))
 		return (int)0x80000001;
 	if(!Bmp_MatchesScreen(&info))
+	{
+		Bmp_t back;Gfx_GetBackBmp(&back);
+		fprintf(stderr,"bgi: ripple bitmap %d is %dx%d mode %d; back buffer is %dx%d mode %d\n",bmp,info.w,info.h,info.mode,back.w,back.h,back.mode);
 		return (int)0x80000002;
+	}
 	b->bmp = bmp;
 	b->gen = BgGen(bmp);
 	return 0;

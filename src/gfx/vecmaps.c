@@ -80,7 +80,10 @@ int BmpOp_VecStretchRange(int slot, int ox, int oy, int rw, int rh)
 	Bmp_t b;
 	if(!BmpMgr_GetInfo(gBmpMgr, &b, slot))
 		return (int)0x80000001;
-	return Vec_StretchRange(&b, ox, oy, rw, rh);
+	int result = Vec_StretchRange(&b, ox, oy, rw, rh);
+	if(result == 0)
+		BmpMgr_MarkChanged(gBmpMgr, slot);
+	return result;
 }
 
 /* "91 11": every component uniformly random in -amplitude..amplitude (whole
@@ -113,7 +116,10 @@ int BmpOp_VecRandom(int slot, int amplitude)
 	Bmp_t b;
 	if(!BmpMgr_GetInfo(gBmpMgr, &b, slot))
 		return (int)0x80000001;
-	return Vec_Random(&b, amplitude);
+	int result = Vec_Random(&b, amplitude);
+	if(result == 0)
+		BmpMgr_MarkChanged(gBmpMgr, slot);
+	return result;
 }
 
 // one component: (hi^2 - lo^2) / (2 * scale), saturated to 15 bits, negative when the first sample is the higher one
@@ -196,7 +202,10 @@ int BmpOp_VecRipple(int slot, int cx, int cy, int period, int phase, int amplitu
 	Bmp_t b;
 	if(!BmpMgr_GetInfo(gBmpMgr, &b, slot))
 		return (int)0x80000001;
-	return Vec_Ripple(&b, cx, cy, period, phase, amplitude);
+	int result = Vec_Ripple(&b, cx, cy, period, phase, amplitude);
+	if(result == 0)
+		BmpMgr_MarkChanged(gBmpMgr, slot);
+	return result;
 }
 
 // saturate to a signed 16-bit value
@@ -254,7 +263,10 @@ int BmpOp_VecPolar(int slot, int cx, int cy, int32_t angle16, int k)
 	Bmp_t b;
 	if(!BmpMgr_GetInfo(gBmpMgr, &b, slot))
 		return (int)0x80000001;
-	return Vec_Polar(&b, cx, cy, angle16, k);
+	int result = Vec_Polar(&b, cx, cy, angle16, k);
+	if(result == 0)
+		BmpMgr_MarkChanged(gBmpMgr, slot);
+	return result;
 }
 
 /* "91 14": a lens-like bend inside `radius` of (cx, cy), tilted by angle16
@@ -307,7 +319,10 @@ int BmpOp_VecBendAngle(int slot, int cx, int cy, int32_t angle16, int radius)
 	Bmp_t b;
 	if(!BmpMgr_GetInfo(gBmpMgr, &b, slot))
 		return (int)0x80000001;
-	return Vec_BendAngle(&b, cx, cy, angle16, radius);
+	int result = Vec_BendAngle(&b, cx, cy, angle16, radius);
+	if(result == 0)
+		BmpMgr_MarkChanged(gBmpMgr, slot);
+	return result;
 }
 
 /* "91 15": a dome: height = 4194304 (1 - sin(pi dist / (2 height))) inside
@@ -387,7 +402,10 @@ int BmpOp_VecSine(int slot, int periodX, int phaseX, int ampX, int periodY, int 
 	Bmp_t b;
 	if(!BmpMgr_GetInfo(gBmpMgr, &b, slot))
 		return (int)0x80000001;
-	return Vec_Sine(&b, periodX, phaseX, ampX, periodY, phaseY, ampY);
+	int result = Vec_Sine(&b, periodX, phaseX, ampX, periodY, phaseY, ampY);
+	if(result == 0)
+		BmpMgr_MarkChanged(gBmpMgr, slot);
+	return result;
 }
 
 int BmpOp_VecBend(int slot, int cx, int cy, int radius, int height)
@@ -395,7 +413,10 @@ int BmpOp_VecBend(int slot, int cx, int cy, int radius, int height)
 	Bmp_t b;
 	if(!BmpMgr_GetInfo(gBmpMgr, &b, slot))
 		return (int)0x80000001;
-	return Vec_Bend(&b, cx, cy, radius, height);
+	int result = Vec_Bend(&b, cx, cy, radius, height);
+	if(result == 0)
+		BmpMgr_MarkChanged(gBmpMgr, slot);
+	return result;
 }
 
 /* "92 10": a PM_VECDIST field (direction + distance, 3 words per pixel)
@@ -437,7 +458,10 @@ int BmpOp_VecDistRadial(int slot, int type, int cx, int cy, int range)
 	Bmp_t b;
 	if(!BmpMgr_GetInfo(gBmpMgr, &b, slot))
 		return (int)0x80000001;
-	return VecDist_Radial(&b, type, cx, cy, range);
+	int result = VecDist_Radial(&b, type, cx, cy, range);
+	if(result == 0)
+		BmpMgr_MarkChanged(gBmpMgr, slot);
+	return result;
 }
 
 /* "92 11": a PM_VECDIST field for the straight wipes: type 0 / 2 point
@@ -471,7 +495,10 @@ int BmpOp_VecDistLinear(int slot, int type)
 	Bmp_t b;
 	if(!BmpMgr_GetInfo(gBmpMgr, &b, slot))
 		return (int)0x80000001;
-	return VecDist_Linear(&b, type);
+	int result = VecDist_Linear(&b, type);
+	if(result == 0)
+		BmpMgr_MarkChanged(gBmpMgr, slot);
+	return result;
 }
 
 // ---- bwef --------------------------------------------------------------------------------------

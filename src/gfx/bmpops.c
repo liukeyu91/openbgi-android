@@ -85,7 +85,7 @@ int BmpOp_Blit(int dst, int x, int y, int src, int effect, int level)
 		return 2;
 	switch(Bmp_Blit(&d, x, y, &s, effect, level))
 	{
-		case 0: return 0;
+		case 0: BmpMgr_MarkChanged(gBmpMgr, dst); return 0;
 		case 1: return 3;
 		case 2: return 4;
 		case 3: return 5;
@@ -158,7 +158,7 @@ int BmpOp_BlitMask(int dst, int x, int y, int src, int gray, int param, int leve
 		return 3;
 	switch(Blit_ThroughGray(&d, x, y, &s, &g, param, level))
 	{
-		case 0: return 0;
+		case 0: BmpMgr_MarkChanged(gBmpMgr, dst); return 0;
 		case 1: return 4;
 		case 3: return 8;
 		case 4: return 7;
@@ -187,6 +187,7 @@ int BmpOp_Displace(int dst, int src, int vec1, int vec2, int level, int amount)
 		return 6;
 	switch(Blit_Displace(&d, &s, &v1, pv2, level, amount))
 	{
+		case 0: BmpMgr_MarkChanged(gBmpMgr, dst); return 0;
 		case 1: return 3;
 		case 3: return 8;
 		case 12: return 5;
@@ -207,7 +208,7 @@ int BmpOp_Gradient(int dst, int src, int type, int level)
 		return 2;
 	switch(Blit_Gradient(&d, &s, type, level))
 	{
-		case 0: return 0;
+		case 0: BmpMgr_MarkChanged(gBmpMgr, dst); return 0;
 		case 3: return 5;
 		case 14: return 4;
 		case 15: return 3;
@@ -261,6 +262,7 @@ int BmpOp_GatherAdd(int dst, int src, uint32_t cx, uint32_t cy, uint32_t level)
 	if(level > 0x100)
 		return 5;
 	Blit_GatherAdd(&d, &s, cx, cy, level);
+	BmpMgr_MarkChanged(gBmpMgr, dst);
 	return 0;
 }
 
@@ -285,6 +287,7 @@ int BmpOp_ColourMode(int dst, int src, int mode, uint32_t colour, int level)
 		case 5: Blit_SubtractColour(&d, &s, colour, level); break;
 		default: return 6;
 	}
+	BmpMgr_MarkChanged(gBmpMgr, dst);
 	return 0;
 }
 
@@ -318,7 +321,7 @@ int BmpOp_Stretch(int dst, int x, int y, int w, int h, int src, int sx, int sy, 
 	fx = BGI_Ftol((double)w * 65540.0 / (double)sw);
 	switch(Blit_Scale2(&d, &s, sx << 16, sy << 16, sw << 16, sh << 16, fx, fy, 1))
 	{
-		case 0: return 0;
+		case 0: BmpMgr_MarkChanged(gBmpMgr, dst); return 0;
 		case 1: return 8;
 		case 19: return 7;
 		case 20: return 6;
@@ -382,6 +385,7 @@ uint32_t BmpOp_FitBicubic(int dst, int src)
 		m.t = bar;
 		m.b = full.b - bar;
 	}
+	BmpMgr_MarkChanged(gBmpMgr, dst);
 	mid = d;
 	Bmp_CropOrKeep(&mid, &a);
 	Bmp_Clear(&mid, NULL);
@@ -457,7 +461,7 @@ int BmpOp_Rotate(int dst, int src, int32_t zoom, int32_t angle)
 		return 2;
 	switch(Blit_RotateCentred(&d, &s, zoom, angle, 0))
 	{
-		case 0: return 0;
+		case 0: BmpMgr_MarkChanged(gBmpMgr, dst); return 0;
 		case 1: return 3;
 		case 0x13: return 4;
 		default: return dst; // the original returns the dead `dst` argument here
@@ -476,7 +480,7 @@ int BmpOp_Xform(int dst, int32_t x16, int32_t y16, int src, int32_t cx16, int32_
 		return 2;
 	switch(Blit_Xform(&d, x16, y16, &s, cx16, cy16, angle, sx, sy, level, smooth))
 	{
-		case 0: return 0;
+		case 0: BmpMgr_MarkChanged(gBmpMgr, dst); return 0;
 		case 0x13: return 3;
 		default: return dst; // the original returns the dead `dst` argument here
 	}
@@ -493,7 +497,7 @@ int BmpOp_XformCopy(int dst, int32_t x16, int32_t y16, int src, int32_t cx16, in
 		return 2;
 	switch(Blit_XformCopy(&d, x16, y16, &s, cx16, cy16, angle, sx, sy, level, smooth))
 	{
-		case 0: return 0;
+		case 0: BmpMgr_MarkChanged(gBmpMgr, dst); return 0;
 		case 0x13: return 3;
 		default: return dst; // the original returns the dead `dst` argument here
 	}
@@ -522,6 +526,8 @@ int BmpOp_ApplyGray(int dst, int gray, int x, int y)
 		Rect_Offset(&rd, x, y);
 		Bmp_Crop(&g, &rd);
 		Blit_ApplyMask(&d, &d, &g);
+		if(d.mode == PM_ARGB32)
+			BmpMgr_MarkChanged(gBmpMgr, dst);
 	}
 	return 0;
 }
@@ -547,7 +553,8 @@ int BmpOp_CopyRect(int dst, int dx, int dy, int src, int sx, int sy, int w, int 
 	if(Rect_Clip(&full, &r))
 	{
 		Bmp_Crop(&s, &full);
-		Bmp_Blit(&d, dx, dy, &s, 0x80, 0);
+		if(Bmp_Blit(&d, dx, dy, &s, 0x80, 0) == 0)
+			BmpMgr_MarkChanged(gBmpMgr, dst);
 	}
 	return 0;
 }

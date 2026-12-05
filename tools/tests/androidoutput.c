@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 #include "../../src/os/android/audio_output.h"
-#include "../../src/os/android/viewport.h"
+#include "../../src/os/android/renderer.h"
 #include "../android/tests/stubs/aaudio/mock.h"
 #include <assert.h>
 #include <math.h>
@@ -14,6 +14,21 @@ static void Viewports(void){
  assert(!AndroidViewportNearest(AndroidViewport(1920,1440,1280,720,1),1280,720));
  assert(!AndroidViewportNearest(AndroidViewport(640,360,1280,720,2),1280,720));
  assert(!AndroidViewportNearest(AndroidViewport(0,0,1280,720,0),1280,720));
+}
+static void FramePacing(void)
+{
+ const uint64_t ms=1000000, first=10*ms, next=first+16*ms;
+ AndroidDamage_t damage={0};
+ assert(AndroidFrameDue(1,0,0,first));
+ AndroidDamageAdd(&damage,1,2,4,5,64,64,1);
+ assert(!AndroidFrameDue(1,0,first,next));
+ AndroidDamageAdd(&damage,50,40,63,62,64,64,1);
+ assert(AndroidDamageCount(&damage)==2 && damage.l==1 && damage.r==63);
+ assert(!AndroidFrameDue(1,0,first,first+31*ms));
+ assert(AndroidFrameDue(1,0,first,first+32*ms));
+ assert(AndroidFrameDue(1,1,first,next)); // a menu, input, movie or redraw
+ assert(AndroidFrameDue(0,0,first,next)); // fast-forward was released
+ assert(AndroidFrameDue(1,0,first,first-ms));
 }
 static void StreamContinuity(int source,int target){
  AndroidAudioOutput_t out={0};int frames=source/5,i,offset;int16_t* input=malloc((size_t)frames*4);int16_t* expected;
@@ -68,4 +83,4 @@ static void Xruns(void)
     AndroidAudio_Close(&out);
     assert(strstr(mockAudio.xrunLog,"unavailable=-1 final=1"));
 }
-int main(void){Viewports();StreamContinuity(44100,48000);StreamContinuity(48000,44100);StreamContinuity(44100,44100);StreamContinuity(8000,384000);Negotiation();Xruns();puts("Android output: scaling, resampling, recovery and underrun reporting passed");return 0;}
+int main(void){Viewports();FramePacing();StreamContinuity(44100,48000);StreamContinuity(48000,44100);StreamContinuity(44100,44100);StreamContinuity(8000,384000);Negotiation();Xruns();puts("Android output: frame pacing, scaling, resampling, recovery and underrun reporting passed");return 0;}

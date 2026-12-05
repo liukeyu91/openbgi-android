@@ -8,6 +8,7 @@
 #include "android_internal.h"
 #include "bgi/engine.h"
 #include "renderer.h"
+#include "storage_settings.h"
 #include "bgi/crash.h"
 #include "bgi/os_posix.h"
 #include "bgi/strutil.h"
@@ -17,6 +18,7 @@
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <signal.h>
+#include <time.h>
 #include <unistd.h>
 #include <sys/stat.h>
 
@@ -102,13 +104,18 @@ static void* RunEngine(void* context)
         {
             char status[20];
             int code;
+            OsAndroid_ConfigureUploads();
             if(host->run) code=host->run(host);
             else {
                 char options[128];
                 OsAndroid_Log("Engine: OpenBGI Android");
-                OsAndroid_EngineOptions(options, sizeof options);
-                code=Engine_Main(options);
-                OsAndroid_ReportVm(1);
+                if(OsAndroid_EngineOptions(options, sizeof options)) {
+                    code=Engine_Main(options);
+                    OsAndroid_ReportVm(1);
+                } else {
+                    OsAndroid_Log("Invalid or truncated engine launch options; startup stopped.");
+                    code=1;
+                }
             }
             snprintf(status,sizeof status,"%d",code);
             RunReport("exit",status);
@@ -155,15 +162,46 @@ JNIEXPORT void JNICALL Java_org_openbgi_port_GameActivity_nativeFontFamily(JNIEn
     OsAndroid_Log(enabled?"Translation font override enabled":"Using script font selection");
 }
 
+static int InitWindowEvent(pthread_cond_t* changed)
+{
+    pthread_condattr_t attr;
+    if(pthread_condattr_init(&attr) != 0)
+        return 0;
+    int ok = pthread_condattr_setclock(&attr, CLOCK_MONOTONIC) == 0 &&
+        pthread_cond_init(changed, &attr) == 0;
+    pthread_condattr_destroy(&attr);
+    return ok;
+}
+
+/* Bound modified-UTF-8 bytes before acquiring/copying; the plan validator
+ * below accepts ASCII only, including rejecting Java's encoded NUL. */
+static int CopyPlanString(JNIEnv* env,jstring value,char* out,size_t size)
+{
+    if(!value) return 0;
+    jsize length=(*env)->GetStringUTFLength(env,value);
+    if((*env)->ExceptionCheck(env) || length<0 || (size_t)length>=size) return 0;
+    const char* text=(*env)->GetStringUTFChars(env,value,NULL);
+    if(!text) return 0;
+    memcpy(out,text,(size_t)length+1);
+    (*env)->ReleaseStringUTFChars(env,value,text);
+    return 1;
+}
+
 JNIEXPORT jboolean JNICALL Java_org_openbgi_port_GameActivity_nativeCreate(
-    JNIEnv* env, jobject activity, jstring internalPath, jstring externalPath, jint scaleMode, jlong sessionEpoch, jboolean upstream)
+    JNIEnv* env, jobject activity, jstring internalPath, jstring externalPath, jint scaleMode, jlong sessionEpoch, jboolean upstream,
+    jstring plannedProfile, jstring plannedEncoding, jstring plannedLanguage)
 {
     AndroidHost_t* host;
     pthread_t worker;
     const char* internal;
     const char* external;
     jclass cls;
-    if(gHost) return JNI_FALSE;
+    char profile[32], encoding[16], language[3];
+    if(gHost || !internalPath || !externalPath ||
+        !CopyPlanString(env,plannedProfile,profile,sizeof profile) ||
+        !CopyPlanString(env,plannedEncoding,encoding,sizeof encoding) ||
+        !CopyPlanString(env,plannedLanguage,language,sizeof language) ||
+        !OsAndroid_ValidateLaunchPlan(profile,encoding,language,upstream!=JNI_FALSE)) return JNI_FALSE;
     gSessionEpoch=(long long)sessionEpoch;
     internal = (*env)->GetStringUTFChars(env, internalPath, NULL);
     if(!internal) return JNI_FALSE;
@@ -190,8 +228,12 @@ JNIEXPORT jboolean JNICALL Java_org_openbgi_port_GameActivity_nativeCreate(
     OsAndroid_ClockSetResumed(0);
     host = calloc(1, sizeof *host);
     if(!host) goto failed;
+    strcpy(host->plannedProfile,profile);
+    strcpy(host->plannedEncoding,encoding);
+    strcpy(host->plannedLanguage,language);
+    host->hasLaunchPlan=1;
     if(pthread_mutex_init(&host->lock, NULL) != 0) goto freeHost;
-    if(pthread_cond_init(&host->changed, NULL) != 0)
+    if(!InitWindowEvent(&host->changed))
     { pthread_mutex_destroy(&host->lock); goto freeHost; }
     if(upstream) {
         host->backend=dlopen("libopenbgi_compare.so",RTLD_NOW|RTLD_LOCAL);
@@ -343,6 +385,7 @@ static void QueueInput(AndroidInputEvent_t event)
         else { host->inputCount = 0; host->inputReset = 1; }
     }
     host->input[host->inputCount++] = event;
+    pthread_cond_signal(&host->changed);
 done:
     pthread_mutex_unlock(&host->lock);
 }

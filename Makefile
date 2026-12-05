@@ -225,6 +225,19 @@ ifeq ($(PLATFORM):$(ANDROID_HOST_TEST),android-native:1)
   ANDROID_HOST_WRAP := -Wl,--wrap=Engine_Main
 endif
 
+ifeq ($(PLATFORM),android-native)
+ifneq ($(ANDROID_GPU_COMPARE_DIR),)
+  ifeq ($(ANDROID_HOST_TEST),1)
+    $(error ANDROID_GPU_COMPARE_DIR and ANDROID_HOST_TEST both wrap Engine_Main)
+  endif
+  GPU_COMPARE_OBJ := $(OBJ_DIR)/android-native/tools/android/gpu-compare.o
+  LIB_OBJ += $(GPU_COMPARE_OBJ)
+  TARGET := $(BIN_DIR)/android-gpu-compare/arm64-v8a/libopenbgi.so
+  ANDROID_HOST_WRAP := -Wl,--wrap=Engine_Main
+  LDLIBS += -lGLESv3
+endif
+endif
+
 TARGET ?= $(BIN_DIR)/bgi$(EXE)
 
 .PHONY: all win android-core android-native wasm wasm-sim tools check check-win check-wasm wasm-test test sanitizer-test clean msg
@@ -232,7 +245,7 @@ TARGET ?= $(BIN_DIR)/bgi$(EXE)
 all: $(TARGET)
 
 # ---- the command-line tools (tools/*.c linked with the engine library) ----
-TOOLS := $(BIN_DIR)/bpasm$(EXE) $(BIN_DIR)/bgiscn$(EXE) $(BIN_DIR)/bgidump$(EXE) $(BIN_DIR)/bgipack$(EXE)
+TOOLS := $(BIN_DIR)/bpasm$(EXE) $(BIN_DIR)/bgiscn$(EXE) $(BIN_DIR)/bgidump$(EXE) $(BIN_DIR)/bgipack$(EXE) $(BIN_DIR)/bgireplay$(EXE)
 
 tools: $(TOOLS)
 
@@ -246,6 +259,9 @@ $(BIN_DIR)/bgidump$(EXE): tools/bgidump.c $(LIB_OBJ) | $(BIN_DIR)
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $< $(LIB_OBJ) $(LDLIBS)
 
 $(BIN_DIR)/bgipack$(EXE): tools/bgipack.c $(LIB_OBJ) | $(BIN_DIR)
+	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $< $(LIB_OBJ) $(LDLIBS)
+
+$(BIN_DIR)/bgireplay$(EXE): tools/bgireplay.c $(LIB_OBJ) | $(BIN_DIR)
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $< $(LIB_OBJ) $(LDLIBS)
 
 win:
@@ -281,6 +297,11 @@ endif
 $(OBJ_DIR)/$(PLATFORM)/%.o: src/%.c | inc/bgi/msg.h
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -MMD -MP -c -o $@ $<
+
+ifneq ($(GPU_COMPARE_OBJ),)
+$(GPU_COMPARE_OBJ): CFLAGS += -I$(ANDROID_GPU_COMPARE_DIR)
+$(GPU_COMPARE_OBJ): $(ANDROID_GPU_COMPARE_DIR)/gpu-compare-data.h
+endif
 
 $(OBJ_DIR)/$(PLATFORM)/tools/%.o: tools/%.c | inc/bgi/msg.h
 	@mkdir -p $(dir $@)
@@ -331,12 +352,16 @@ TEST_BIN := $(patsubst tests/%.c,$(BIN_DIR)/test_%$(EXE),$(TEST_SRC))
 $(BIN_DIR)/test_%$(EXE): tests/%.c $(LIB_OBJ) | $(BIN_DIR)
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $< $(LIB_OBJ) $(LDLIBS)
 
+# Exercise the real startup policy while replacing hardware and VM-loop boundaries only.
+$(BIN_DIR)/test_launch_policy$(EXE): tests/launch_policy.c $(LIB_OBJ) | $(BIN_DIR)
+	$(CC) $(CFLAGS) $(LDFLAGS) -Wl,--wrap=MainWindow_Create -Wl,--wrap=SetDisplayMode -Wl,--wrap=Sound_Init -Wl,--wrap=VmMain -o $@ $< $(LIB_OBJ) $(LDLIBS)
+
 # Count actual decoder calls while exercising cache behavior with real images.
 $(BIN_DIR)/test_cbgcache$(EXE): tests/cbgcache.c $(LIB_OBJ) | $(BIN_DIR)
 	$(CC) $(CFLAGS) -Wl,--wrap=BGI_CbgDecode -o $@ $< $(LIB_OBJ) $(LDLIBS)
 
 $(BIN_DIR)/test_bitmapjob$(EXE): tests/bitmapjob.c $(LIB_OBJ) | $(BIN_DIR)
-	$(CC) $(CFLAGS) $(LDFLAGS) -Wl,--wrap=BGI_CbgDecode -Wl,--wrap=OS_ThreadStart -o $@ $< $(LIB_OBJ) $(LDLIBS)
+	$(CC) $(CFLAGS) $(LDFLAGS) -Wl,--wrap=BGI_CbgDecode -Wl,--wrap=OS_ThreadStart -Wl,--wrap=OS_EventWait -Wl,--wrap=File_Read -o $@ $< $(LIB_OBJ) $(LDLIBS)
 
 $(BIN_DIR)/test_largebmp$(EXE): tests/largebmp.c $(LIB_OBJ) | $(BIN_DIR)
 	$(CC) $(CFLAGS) $(LDFLAGS) -Wl,--wrap=BGI_CbgDecode -o $@ $< $(LIB_OBJ) $(LDLIBS)
@@ -373,12 +398,12 @@ $(BIN_DIR)/test_androidfont$(EXE): $(ANDROIDFONT_SRC) inc/bgi/os_posix.h inc/bgi
 TEST_BIN += $(BIN_DIR)/test_androidfont$(EXE)
 
 ANDROIDOUTPUT_SRC := tools/tests/androidoutput.c src/os/android/audio_output.c tools/android/tests/stubs/aaudio/mock.c
-$(BIN_DIR)/test_androidoutput$(EXE): $(ANDROIDOUTPUT_SRC) src/os/android/audio_output.h src/os/android/viewport.h tools/android/tests/stubs/aaudio/AAudio.h tools/android/tests/stubs/aaudio/mock.h | $(BIN_DIR)
+$(BIN_DIR)/test_androidoutput$(EXE): $(ANDROIDOUTPUT_SRC) src/os/android/audio_output.h src/os/android/renderer.h src/os/android/viewport.h tools/android/tests/stubs/aaudio/AAudio.h tools/android/tests/stubs/aaudio/mock.h | $(BIN_DIR)
 	$(CC) $(CFLAGS) $(LDFLAGS) -Itools/android/tests/stubs -o $@ $(ANDROIDOUTPUT_SRC) -lm
 TEST_BIN += $(BIN_DIR)/test_androidoutput$(EXE)
 
 $(BIN_DIR)/test_posixpaths$(EXE): tests/posixpaths.c src/os/posix/paths.c src/os/posix/files.c $(POSIX_DISC_SRC) src/os/os_common.c src/os/cp936.inc src/os/cp950.inc | $(BIN_DIR)
-	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $(filter %.c,$^) -pthread
+	$(CC) $(CFLAGS) $(LDFLAGS) -Wl,--wrap=Zip_EntryBytes -o $@ $(filter %.c,$^) -pthread
 TEST_BIN += $(BIN_DIR)/test_wasmfs$(EXE) $(BIN_DIR)/test_win32wide$(EXE) $(BIN_DIR)/test_posixpaths$(EXE)
 endif
 

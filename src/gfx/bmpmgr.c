@@ -28,6 +28,7 @@ BmpMgr_t* BmpMgr_New(int count)
 	for(i = 0; i < count; i++)
 	{
 		m->slots[i].buf = NULL;
+		m->slots[i].revision = 0;
 		m->slots[i].baseW = m->slots[i].baseH = 0;
 	}
 	m->nextGen = 0;
@@ -81,6 +82,22 @@ int BmpMgr_Generation(BmpMgr_t* m, int no)
 	return m->slots[no].generation;
 }
 
+uint64_t BmpMgr_ContentRevision(const BmpMgr_t* m, int no)
+{
+	if(no < 0 || no >= m->count || !m->slots[no].buf)
+		return 0;
+	return m->slots[no].revision;
+}
+
+void BmpMgr_MarkChanged(BmpMgr_t* m, int no)
+{
+	if(no < 0 || no >= m->count || !m->slots[no].buf)
+		return;
+	BmpSlot_t* slot = &m->slots[no];
+	if(++slot->revision == 0)
+		slot->revision = 1;
+}
+
 /* Allocate slot `no` as a w x h bitmap in pixel mode `mode`, freeing the
  * bitmap that was there; the pixels are not initialised.  1 ok, 0 for an
  * invalid slot number, a mode above 6 or a failed allocation.  The old
@@ -120,6 +137,7 @@ int BmpMgr_Create(BmpMgr_t* m, int no, int w, int h, int mode)
 	s->bmp.h = h;
 	s->bmp.bpp = bpp;
 	s->generation = gen;
+	BmpMgr_MarkChanged(m, no);
 	return 1;
 }
 
@@ -167,6 +185,7 @@ uint32_t BmpMgr_SetMode(BmpMgr_t* m, int no, int mode)
 		return 0x15;
 	s->bmp.mode = 1;
 	s->bmp.bpp = ModeBytes(1);
+	BmpMgr_MarkChanged(m, no);
 	return 0;
 }
 
@@ -180,6 +199,7 @@ int BmpMgr_Clear(BmpMgr_t* m, int no, uint32_t colour)
 		Bmp_Clear(&b, NULL);
 	else
 		Bmp_Fill(&b, NULL, colour);
+	BmpMgr_MarkChanged(m, no);
 	return 1;
 }
 
@@ -298,7 +318,10 @@ int BmpMgr_InvertGray(BmpMgr_t* m, int no)
 	Bmp_t b;
 	if(!BmpMgr_GetInfo(m, &b, no))
 		return 0xb;
-	return Blit_InvertGray(&b) ? 0 : 7;
+	if(!Blit_InvertGray(&b))
+		return 7;
+	BmpMgr_MarkChanged(m, no);
+	return 0;
 }
 
 // ========================================================================

@@ -234,7 +234,10 @@ int BmpOp_Text(int bmp, int x, int y, const char* str, int fontNo, int size, int
 		return (int)0x80000004;
 	r = BmpOp_FontOpen(&handle, fontNo, size, widthPct, bold);
 	if(r == 0)
+	{
+		BmpMgr_MarkChanged(gBmpMgr, bmp);
 		BmpMgr_DrawText(gBmpMgr, &d, measure, x, y, str, handle, colour, 0, 0, prop);
+	}
 	return r;
 }
 
@@ -250,7 +253,10 @@ int BmpOp_TextEx(int bmp, int x, int y, const char* str, int fontNo, int size, i
 		return (int)0x80000004;
 	r = BmpOp_FontOpen(&handle, fontNo, size, widthPct, bold);
 	if(r == 0)
+	{
+		BmpMgr_MarkChanged(gBmpMgr, bmp);
 		BmpMgr_DrawTextEx(gBmpMgr, &d, measure, x, y, str, handle, colour, 0, 0, prop, 1, spacingPct);
+	}
 	return r;
 }
 
@@ -275,7 +281,10 @@ int BmpOp_TextMono(int bmp, int x, int y, const char* str, int fontNo, int size,
 	MonoFont_Ctor(font);
 	r = MonoFont_Init(font, name, size, bold, 16);
 	if(r == 0)
+	{
+		BmpMgr_MarkChanged(gBmpMgr, bmp);
 		MonoText_Draw(&d, x, y, str, font, spacing, colour, outWidth);
+	}
 	else if(r == (int)0x80000002)
 		r = (int)0x80000001;
 	MonoFont_Dtor(font);
@@ -297,8 +306,11 @@ int BmpOp_DrawText(int bmp, int32_t* outLines, int x, int y, const char* str, in
 		return (int)0x80000004;
 	r = BmpOp_FontOpen(&handle, fontNo, size, widthPct, bold);
 	if(r == 0)
+	{
+		BmpMgr_MarkChanged(gBmpMgr, bmp);
 		Text_DrawToBitmap(&d, outLines, x, y, str, parseTags, tags, handle, prop, hang, 0, spacing, colour,
 			rubyColour, style, 0, 0);
+	}
 	return r;
 }
 
@@ -319,6 +331,7 @@ int Vm_DebugText(uint32_t bmp, int x, int y, const void* data, uint32_t len, int
 	r = BmpMgr_FontOpen(gBmpMgr, &handle, FontNameByNo(0), fontSize, 100, 0);
 	if(r == 0)
 	{
+		BmpMgr_MarkChanged(gBmpMgr, (int)bmp);
 		BmpMgr_DrawHexDump(gBmpMgr, &d, x, y, data, len, handle, colour);
 		return 0;
 	}

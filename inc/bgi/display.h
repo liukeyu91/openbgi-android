@@ -142,6 +142,9 @@ void Present_RequestDirty(void); // the dirty rectangles at the next PresentFram
 void Present_Full(void);         // render everything and copy it now
 void Present_Dirty(void);        // render and copy the dirty rectangles now
 int PresentFrame(void);          // once per pass; -1 nothing presented, else 0
+#ifdef BGI_ANDROID
+int Present_IsPending(void);
+#endif
 /* "80 52" (1.535 on): the sleep of a pass that presented nothing, in ms
  * (0: the half-millisecond idle wait) */
 void Display_SetIdleSleep(int ms);

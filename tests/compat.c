@@ -27,7 +27,8 @@ static void Put32(uint8_t* p, uint32_t n)
 }
 static int Check(const uint8_t* code, uint32_t size, CompatResult_t* result)
 {
-	uint8_t file[128] = {0};
+	uint8_t file[4096] = {0};
+	if(size > sizeof file - 16) return 0;
 	Put32(file, 16);
 	Put32(file + 4, size);
 	memcpy(file + 16, code, size);
@@ -108,6 +109,78 @@ int main(void)
 		CHECK(Check(truncated, sizeof truncated, &result) && result.problems > 0);
 		CHECK(Check(scalar, sizeof scalar, &result) && result.problems == 0 && result.instructions == 3);
 		CHECK(result.total == 0);
+	}
+	{
+		/* Select 8 or 7, store the result in a local, then pass it as the first of three arguments. */
+		uint8_t mode[] = {0x04,12,0,8,2,0,8,0,7,0x40,4,4,0,10,2,4,4,0,8,2,0,1,4,12,0,8,2,0x80,0x60,0x17};
+		uint8_t pointer[] = {2,8,0,0,4,8,0,0x17,0};
+		CHECK(Compat_Configure(NULL,"1.659",NULL,0)!=NULL);
+		CHECK(Check(mode,sizeof mode,&result) && result.count==1 && result.issues[0].kind==4 &&
+			  result.issues[0].opcode==0x8060 && result.issues[0].offset==27);
+		mode[16]=6;
+		CHECK(Check(mode,sizeof mode,&result) && !result.count);
+		mode[16]=4;
+		CHECK(Check(pointer,sizeof pointer,&result) && result.codeReads==1);
+		CHECK(Compat_Configure(NULL,"1.659.8",NULL,0)!=NULL);
+		CHECK(Check(mode,sizeof mode,&result) && !result.count);
+		CHECK(Compat_Configure(NULL,"1.680",NULL,0)!=NULL);
+		CHECK(Check(pointer,sizeof pointer,&result) && !result.codeReads);
+		pointer[4]=16;
+		CHECK(Check(pointer,sizeof pointer,&result) && result.codeReads==1);
+		pointer[1]=9;
+		CHECK(Check(pointer,sizeof pointer,&result) && !result.codeReads);
+	}
+	{
+		/* Evidence is emitted at the consuming instruction, in unpacked area coordinates. */
+		const uint8_t conditional[] = {4,12,0,8,2,0,8,0,7,0x40,0,1,0,0,0x80,0x60,0x17};
+		const uint8_t nonconflict[] = {0,7,0,1,0,0,0x80,0x60,0x17};
+		const uint8_t unknownMode[] = {4,12,0,8,2,0,1,0,0,0x80,0x60,0x17};
+		const uint8_t partialMode[] = {4,12,0,8,2,4,16,0,8,2,0,7,0x40,0,1,0,0,0x80,0x60,0x17};
+		uint8_t pointer[] = {2,8,0,0,4,8,0,0x17,0};
+		uint8_t unused[] = {2,8,0,0,4,0x17,0,0,0};
+		const uint8_t unknownRead[] = {4,12,0,8,2,8,0,0x17};
+		const uint8_t bareRead[] = {0,0,8,0,0x17};
+		CHECK(Compat_Configure(NULL,"1.659",NULL,0)!=NULL);
+		CHECK(Check(conditional,sizeof conditional,&result) && result.count==1 && result.evidenceTotal==1 && result.evidenceCount==1);
+		CHECK(result.evidence[0].kind==1 && result.evidence[0].opcode==0x8060 && result.evidence[0].offset==14 &&
+			result.evidence[0].value==((1u<<8)|(1u<<7)) && result.evidence[0].aux==8 && result.evidence[0].confidence==1);
+		CHECK(Check(nonconflict,sizeof nonconflict,&result) && !result.count && result.evidenceCount==1);
+		CHECK(result.evidence[0].kind==1 && result.evidence[0].value==(1u<<7) && result.evidence[0].offset==6);
+		CHECK(Check(unknownMode,sizeof unknownMode,&result) && result.evidenceTotal==0);
+		CHECK(Check(partialMode,sizeof partialMode,&result) && result.evidenceTotal==0);
+		CHECK(Check(unused,sizeof unused,&result) && result.codeReads==0 && result.evidenceTotal==0);
+		CHECK(Check(pointer,sizeof pointer,&result) && result.codeReads==1 && result.evidenceCount==1);
+		CHECK(result.evidence[0].kind==2 && result.evidence[0].opcode==8 && result.evidence[0].offset==5 &&
+			result.evidence[0].value==0x04000008u && result.evidence[0].aux==1 && result.evidence[0].confidence==2);
+		pointer[1]=9;
+		CHECK(Check(pointer,sizeof pointer,&result) && result.codeReads==0 && result.evidenceCount==1);
+		CHECK(result.evidence[0].kind==3 && result.evidence[0].value==0x04000009u && result.evidence[0].aux==1 && result.evidence[0].confidence==1);
+		pointer[1]=8; pointer[6]=2; /* One available byte cannot satisfy a four-byte read. */
+		CHECK(Check(pointer,sizeof pointer,&result) && result.codeReads==0 && result.evidenceCount==1);
+		CHECK(result.evidence[0].kind==3 && result.evidence[0].aux==4);
+		pointer[1]=0;
+		CHECK(Check(pointer,sizeof pointer,&result) && result.codeReads==1 && result.evidence[0].kind==2 && result.evidence[0].aux==4);
+		pointer[6]=1;
+		CHECK(Check(pointer,sizeof pointer,&result) && result.codeReads==1 && result.evidence[0].kind==2 && result.evidence[0].aux==2);
+		pointer[6]=3;
+		CHECK(Check(pointer,sizeof pointer,&result) && result.codeReads==0 && result.evidenceTotal==0);
+		CHECK(Check(unknownRead,sizeof unknownRead,&result) && result.codeReads==0 && result.evidenceTotal==0);
+		CHECK(Check(bareRead,sizeof bareRead,&result) && result.codeReads==0 && result.evidenceTotal==0);
+	}
+	{
+		/* Retained evidence truncates independently of totals and existing issues. */
+		uint8_t many[(COMPAT_MAX_EVIDENCE+3)*7+1];
+		uint32_t i, records=COMPAT_MAX_EVIDENCE+3;
+		CHECK(Compat_Configure(NULL,"1.659",NULL,0)!=NULL);
+		for(i=0;i<records;++i) {
+			uint8_t* p=many+i*7;
+			p[0]=2; Put32(p+1,0x04000000u); p[5]=8; p[6]=0;
+		}
+		many[sizeof many-1]=0x17;
+		CHECK(Check(many,sizeof many,&result) && result.codeReads==records && result.evidenceTotal==records &&
+			result.evidenceCount==COMPAT_MAX_EVIDENCE && result.count==0 && result.total==0 && result.problems==0);
+		CHECK(result.evidence[COMPAT_MAX_EVIDENCE-1].offset==(COMPAT_MAX_EVIDENCE-1)*7+5 &&
+			result.evidence[COMPAT_MAX_EVIDENCE-1].kind==2);
 	}
 	OS_Shutdown();
 	if(failures)

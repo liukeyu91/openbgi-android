@@ -18,23 +18,23 @@
 // the ov_callbacks: the source minus its 0x40-byte header, positions relative to the Ogg data
 static size_t VorbisRead(void* ptr, size_t size, size_t nmemb, void* ds)
 {
-	WmStream_t* s = (WmStream_t*)ds;
+	WmSource_t* src = (WmSource_t*)ds;
 	// bytes rather than items, as the original does (libvorbisfile reads items of size 1)
-	return WmSource_Read(s->src, ptr, (uint32_t)(size * nmemb));
+	return WmSource_Read(src, ptr, (uint32_t)(size * nmemb));
 }
 static int VorbisSeek(void* ds, ogg_int64_t off, int whence)
 {
-	WmStream_t* s = (WmStream_t*)ds;
+	WmSource_t* src = (WmSource_t*)ds;
 	uint32_t target;
 	switch(whence)
 	{
 		case SEEK_SET: target = (uint32_t)off + 0x40; break;
-		case SEEK_CUR: target = WmSource_Tell(s->src) + (uint32_t)off; break;
-		case SEEK_END: target = WmSource_Size(s->src) + (uint32_t)off; break;
+		case SEEK_CUR: target = WmSource_Tell(src) + (uint32_t)off; break;
+		case SEEK_END: target = WmSource_Size(src) + (uint32_t)off; break;
 		default: return -1;
 	}
-	WmSource_Seek(s->src, target);
-	return WmSource_Tell(s->src) == target ? 0 : -1;
+	WmSource_Seek(src, target);
+	return WmSource_Tell(src) == target ? 0 : -1;
 }
 static int VorbisClose(void* ds) // the source is closed by the stream, not by libvorbisfile
 {
@@ -42,21 +42,40 @@ static int VorbisClose(void* ds) // the source is closed by the stream, not by l
 }
 static long VorbisTell(void* ds)
 {
-	return (long)WmSource_Tell(((WmStream_t*)ds)->src) - 0x40;
+	return (long)WmSource_Tell((WmSource_t*)ds) - 0x40;
 }
 
-// open decoder `which` on the stream's current source; 1 ok, 0 when libvorbisfile rejects the data
+// open decoder `which` on its own source; reject every link that changes the BW format
 int Vorbis_Open(WmStream_t* s, int which)
 {
+	WmSource_t* src = s->pair ? s->part[which] : s->src;
+	const BwHeader_t* expected = s->pair ? &s->partHdr[which] : &s->hdr;
+	long links, i;
 	ov_callbacks cb;
 	cb.read_func = VorbisRead;
 	cb.seek_func = VorbisSeek;
 	cb.close_func = VorbisClose;
 	cb.tell_func = VorbisTell;
-	WmSource_Seek(s->src, 0x40);
-	if(ov_open_callbacks(s, &s->vf[which], NULL, 0, cb) < 0)
+	WmSource_Seek(src, 0x40);
+	if(ov_open_callbacks(src, &s->vf[which], NULL, 0, cb) < 0)
 		return 0;
 	s->vfOpen[which] = 1;
+	links = ov_streams(&s->vf[which]);
+	if(links <= 0)
+	{
+		Vorbis_Close(s, which);
+		return 0;
+	}
+	for(i = 0; i < links; i++)
+	{
+		vorbis_info* info = ov_info(&s->vf[which], (int)i);
+		if(!info || info->channels <= 0 || (uint32_t)info->channels != expected->channels ||
+		   info->rate <= 0 || (uint64_t)info->rate != expected->rate)
+		{
+			Vorbis_Close(s, which);
+			return 0;
+		}
+	}
 	return 1;
 }
 
@@ -84,15 +103,29 @@ uint32_t Vorbis_ReadBytes(WmStream_t* s, int which, uint8_t* buf, uint32_t n)
 // load the Ogg data behind the header into memory and open decoder `which` on it; 1 ok
 int Vorbis_Open(WmStream_t* s, int which)
 {
-	uint32_t n = WmSource_Size(s->src) - 0x40;
+	WmSource_t* src = s->pair ? s->part[which] : s->src;
+	const BwHeader_t* expected = s->pair ? &s->partHdr[which] : &s->hdr;
+	uint32_t n = WmSource_Size(src) - 0x40;
+	stb_vorbis_info info;
 	int err = 0;
-	BGI_Free(s->vorbisData[which]);
+	Vorbis_Close(s, which);
 	s->vorbisData[which] = (uint8_t*)BGI_Alloc(n ? n : 1);
-	WmSource_Seek(s->src, 0x40);
-	WmSource_Read(s->src, s->vorbisData[which], n);
+	WmSource_Seek(src, 0x40);
+	WmSource_Read(src, s->vorbisData[which], n);
 	s->vorbis[which] = stb_vorbis_open_memory(s->vorbisData[which], (int)n, &err, NULL);
-	s->vorbisBlockLen[which] = s->vorbisBlockPos[which] = 0;
-	return s->vorbis[which] != NULL;
+	if(!s->vorbis[which])
+	{
+		Vorbis_Close(s, which);
+		return 0;
+	}
+	info = stb_vorbis_get_info(s->vorbis[which]);
+	if(info.channels <= 0 || (uint32_t)info.channels != expected->channels ||
+	   info.sample_rate == 0 || info.sample_rate != expected->rate)
+	{
+		Vorbis_Close(s, which);
+		return 0;
+	}
+	return 1;
 }
 
 void Vorbis_Close(WmStream_t* s, int which)

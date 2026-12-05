@@ -39,6 +39,67 @@ static int seAccepted(uint32_t slot, Thread_t* t)
 	}
 	return 0;
 }
+
+static void TestRippleMap(Thread_t* t)
+{
+	const int slot = 250, width = 17, height = 9;
+	CHECK(ModeBytes(PM_VECDIST) == 6);
+	Bmp_t allocated;
+	CHECK(Bmp_Alloc(&allocated, width, height, PM_VECDIST));
+	CHECK(allocated.bpp == 6 && allocated.pitch == width * 6);
+	Bmp_Free(&allocated);
+
+	Thread_Push(t, slot);
+	Thread_Push(t, width);
+	Thread_Push(t, height);
+	Thread_Push(t, PM_VECDIST);
+	CHECK(vm_optable_90[0x11](t) == 0);
+	Bmp_t map;
+	int found = BmpMgr_GetInfo(gBmpMgr, &map, slot);
+	CHECK(found);
+	if(!found)
+		return;
+	int correctLayout = map.mode == PM_VECDIST && map.bpp == 6 && map.pitch == width * 6 &&
+	                    map.w == width && map.h == height;
+	int correctSize = gBmpMgr->slots[slot].buf->size == (uint32_t)(width * height * 6);
+	CHECK(correctLayout);
+	CHECK(correctSize);
+	if(!correctLayout || !correctSize)
+		return;
+
+	Thread_Push(t, slot);
+	Thread_Push(t, 0); // radial field with x and y in their original order
+	Thread_Push(t, width - 4);
+	Thread_Push(t, height - 5);
+	Thread_Push(t, 0);
+	CHECK(vm_optable_92[0x10](t) == 0);
+	const int16_t* last = (const int16_t*)(map.pixels + (height - 1) * map.pitch + (width - 1) * 6);
+	CHECK(last[0] == 19660 && last[1] == 26213 && last[2] == 20);
+
+	Bmp_t source, dest;
+	Bmp_Alloc(&source, 2, 2, PM_RGB32);
+	Bmp_Alloc(&dest, 2, 2, PM_RGB32);
+	Bmp_Crop(&map, &(Rect_t){0, 0, 1, 1});
+	((uint32_t*)source.pixels)[0] = 16;
+	((uint32_t*)source.pixels)[1] = 80;
+	((uint32_t*)(source.pixels + source.pitch))[0] = 144;
+	((uint32_t*)(source.pixels + source.pitch))[1] = 208;
+	for(int y = 0; y < map.h; y++)
+		for(int x = 0; x < map.w; x++)
+		{
+			uint16_t* v = (uint16_t*)(map.pixels + y * map.pitch + x * 6);
+			v[0] = v[1] = 16384;
+			v[2] = 0;
+		}
+	uint32_t table = 0x00020002;
+	CHECK(Blit_RippleEx(&dest, &source, &source, &map, &table, 1) == 0);
+	CHECK(((uint32_t*)dest.pixels)[0] == 112);
+	CHECK(((uint32_t*)(dest.pixels + dest.pitch))[1] == 52);
+	Bmp_Free(&source);
+	Bmp_Free(&dest);
+	CHECK(BmpMgr_FreeSlot(gBmpMgr, slot));
+}
+
 int main(void)
 {
 	setenv("BGI_MSGBOX_STDERR", "1", 1);
@@ -113,35 +174,14 @@ int main(void)
 	CHECK(Thread_Pop(t) == 3);
 	TextMetrics_Clear();
 	CHECK(TextMetrics_Take(NULL, id) == 0);
-	Bmp_t source, dest, map;
-	Bmp_Alloc(&source, 2, 2, PM_RGB32);
-	Bmp_Alloc(&dest, 2, 2, PM_RGB32);
-	uint16_t mapPixels[12] = {0};
-	map = (Bmp_t){(uint8_t*)mapPixels,12,2,2,PM_VECDIST,6};
-	((uint32_t*)source.pixels)[0] = 16;
-	((uint32_t*)source.pixels)[1] = 80;
-	((uint32_t*)(source.pixels + source.pitch))[0] = 144;
-	((uint32_t*)(source.pixels + source.pitch))[1] = 208;
-	for(int y = 0; y < 2; y++)
-		for(int x = 0; x < 2; x++)
-		{
-			uint16_t* v = (uint16_t*)(map.pixels + y * map.pitch + x * 6);
-			v[0] = v[1] = 16384;
-			v[2] = 0;
-		}
-	uint32_t table = 0x00020002;
-	CHECK(Blit_RippleEx(&dest, &source, &source, &map, &table, 1) == 0);
-	CHECK(((uint32_t*)dest.pixels)[0] == 112);
-	CHECK(((uint32_t*)(dest.pixels + dest.pitch))[1] == 52);
-	Bmp_Free(&source);
-	Bmp_Free(&dest);
+	Gfx_Create(0x1000, 1);
+	Gfx_SetupScreen(gGfx, 64, 32, PM_RGB32, 0, 0, 0, 0);
+	TestRippleMap(t);
 	bg = Background_Create(8);
 	CHECK(bg->obj.vt->setParam(&bg->obj, 0xff, 1, 0) == 0);
 	CHECK(((Bg8_t*)bg)->smooth == 1);
 	bg->obj.vt->destroy(&bg->obj, 1);
 
-	Gfx_Create(0x1000, 1);
-	Gfx_SetupScreen(gGfx, 64, 32, PM_RGB32, 0, 0, 0, 0);
 	uint32_t sprite = Gfx_SpriteCreate(gGfx);
 	int32_t bitmap = 0;
 	CHECK(Gfx_ObjGetParam(gGfx, sprite, 0x10, &bitmap) == 0 && bitmap == -1);

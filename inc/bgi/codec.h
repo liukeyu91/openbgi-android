@@ -131,8 +131,11 @@ uint32_t BGI_CbgDecode(const void* src, void* dst);
  * bytes, never file names; callers still read current resources before lookup.
  * Only decoder-written bytes are copied (the 24-bit loader tail stays untouched).
  * Call SetLimit once on the VM thread before starting image jobs. Cache
- * operations are locked; the independent decoder runs outside that lock. */
+ * operations are locked. Concurrent requests for the same compressed data
+ * can share one decode, with independent buffers for the callers. */
 uint32_t BGI_CbgDecodeCached(const void* src, uint32_t srcSize, void* dst);
+unsigned BGI_CbgCacheEpoch(void);
+uint32_t BGI_CbgDecodeCachedAtEpoch(const void* src, uint32_t srcSize, void* dst, unsigned epoch);
 void BGI_CbgCacheSetLimit(size_t bytes); // clears entries; at most 64 MiB, 0 disables
 void BGI_CbgCacheClear(void);           // keeps the selected limit
 // the size of the decoded image: header plus tightly packed pixels

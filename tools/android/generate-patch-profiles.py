@@ -9,7 +9,7 @@ import sys
 root = Path(__file__).resolve().parents[1] / 'translation_compat/profiles'
 # Complete resource profiles precede narrower proofs. Standalone update packs
 # are handled by the generic container discovery after the primary profile.
-names = ['kanojostep-evb.json', 'makinghd-evb.json', 'makinghd-cpk.json',
+names = ['kanojostep-evb.json', 'makinghd-evb.json', 'makinghd-cpk.json', 'saclet-cpk.json',
          'friend-to-lover-opening.json']
 quote = lambda s: json.dumps(s, ensure_ascii=True)
 rows = []

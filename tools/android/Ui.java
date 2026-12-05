@@ -11,8 +11,8 @@ import android.widget.*;
 
 /** Small native UI vocabulary shared by the library and its settings. */
 final class Ui {
-    static final int BG=0xfff5f5f0, PAPER=0xffffffff, INK=0xff202d2a, MUTED=0xff77817b,
-        LINE=0xffe4e8e1, ACCENT=0xff246f5d, TINT=0xffe6eee7, DANGER=0xffb35248;
+    static final int BG=0xfff8f9fb, PAPER=0xffffffff, INK=0xff171a22, MUTED=0xff565e70,
+        LINE=0xffdfe2e9, ACCENT=0xff193aca, TINT=0xffe9eeff, DANGER=0xffaa352e;
     static int dp(Context c,float value){return Math.round(value*c.getResources().getDisplayMetrics().density);}
     static GradientDrawable shape(Context c,int color,int radius){
         GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(c,radius));return d;
@@ -21,7 +21,7 @@ final class Ui {
         GradientDrawable d=shape(c,color,radius);d.setStroke(dp(c,1),LINE);return d;
     }
     static Drawable touch(Context c,int color,int radius){
-        return new RippleDrawable(ColorStateList.valueOf(0x22246f5d),shape(c,color,radius),shape(c,PAPER,radius));
+        return new RippleDrawable(ColorStateList.valueOf(0x22193aca),shape(c,color,radius),shape(c,PAPER,radius));
     }
     static TextView text(Context c,String value,int size,int color,boolean bold){
         TextView t=new TextView(c);t.setText(value);t.setTextSize(size);t.setTextColor(color);
@@ -31,11 +31,17 @@ final class Ui {
     }
     static LinearLayout column(Context c){LinearLayout l=new LinearLayout(c);l.setOrientation(LinearLayout.VERTICAL);return l;}
     static LinearLayout row(Context c){LinearLayout l=new LinearLayout(c);l.setGravity(Gravity.CENTER_VERTICAL);return l;}
+    static TextView heading(Context c,String title){
+        TextView t=text(c,title,30,INK,false);
+        t.setTypeface(Typeface.create("sans-serif",Typeface.BOLD));
+        t.setAccessibilityHeading(true);
+        return t;
+    }
     static void space(LinearLayout parent,int height){parent.addView(new View(parent.getContext()),new LinearLayout.LayoutParams(1,dp(parent.getContext(),height)));}
     static Button button(Context c,String label,boolean primary,Runnable action){
         Button b=new Button(c);b.setText(label);b.setTextSize(14);b.setAllCaps(false);b.setLetterSpacing(.01f);
         b.setTypeface(Typeface.create("sans-serif-medium",0));b.setTextColor(primary?PAPER:INK);
-        b.setBackground(touch(c,primary?ACCENT:TINT,14));b.setMinHeight(dp(c,48));b.setMinimumHeight(dp(c,48));
+        b.setBackground(touch(c,primary?ACCENT:TINT,26));b.setMinHeight(dp(c,48));b.setMinimumHeight(dp(c,48));
         b.setMinWidth(0);b.setMinimumWidth(0);b.setPadding(dp(c,18),dp(c,8),dp(c,18),dp(c,8));
         b.setOnClickListener(v->action.run());return b;
     }
@@ -52,7 +58,7 @@ final class Ui {
         }
     }
     static TextView section(Context c,String label){
-        TextView t=text(c,label,12,MUTED,true);t.setLetterSpacing(.07f);t.setPadding(0,dp(c,22),0,dp(c,10));return t;
+        TextView t=text(c,label,15,ACCENT,true);t.setAccessibilityHeading(true);t.setPadding(0,dp(c,20),0,dp(c,8));return t;
     }
     static final class Icon extends Drawable {
         private final String name;private final Paint p=new Paint(3);private final int color;
@@ -70,6 +76,7 @@ final class Ui {
                 case "arrow":c.drawLine(5,12,19,12,p);c.drawLine(14,7,19,12,p);c.drawLine(14,17,19,12,p);break;
                 case "down":c.drawLine(7,10,12,15,p);c.drawLine(12,15,17,10,p);break;
                 case "back":c.drawLine(16,5,9,12,p);c.drawLine(9,12,16,19,p);break;
+                case "close":c.drawLine(6,6,18,18,p);c.drawLine(18,6,6,18,p);break;
                 case "library":c.drawRoundRect(4,4,9,20,1,1,p);c.drawRoundRect(12,4,17,20,1,1,p);c.drawLine(19,5,22,19,p);break;
                 case "guide":c.drawRoundRect(4,3,20,21,3,3,p);c.drawLine(8,8,16,8,p);c.drawLine(8,12,16,12,p);c.drawLine(8,16,13,16,p);break;
                 case "info":c.drawCircle(12,12,9,p);c.drawLine(12,11,12,17,p);p.setStyle(Paint.Style.FILL);c.drawCircle(12,7,1,p);break;

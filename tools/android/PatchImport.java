@@ -4,6 +4,7 @@ package org.openbgi.port;
 
 import java.io.*;
 import java.nio.file.*;
+import java.nio.charset.StandardCharsets;
 import java.security.*;
 import java.util.*;
 import java.util.regex.Pattern;
@@ -77,6 +78,25 @@ final class PatchImport {
         throw new IOException("汉化资源格式不支持");
     }
     private static byte[] header(File file)throws IOException{try(InputStream in=new FileInputStream(file)){byte[] b=new byte[4];int at=0,n;while(at<4&&(n=in.read(b,at,4-at))>0)at+=n;return b;}}
+    /** Bind a completed import to the actual shallow package set without hashing gigabytes at launch. */
+    static String packageIdentity(List<File> directories)throws IOException{
+        StringBuilder text=new StringBuilder();
+        for(File directory:directories){
+            File[] files=directory.listFiles();if(files==null || files.length>20000)throw new IOException("汉化资源目录无法读取或过大");
+            Arrays.sort(files,Comparator.comparing(File::getName));
+            for(File file:files){
+                String name=file.getName().toLowerCase(Locale.ROOT);
+                if(!file.isFile())continue;
+                if(Files.isSymbolicLink(file.toPath()))throw new IOException("汉化资源不能使用符号链接");
+                byte[] head=header(file);
+                if(!(name.endsWith(".cpk")||name.endsWith(".key")||name.endsWith(".exe")||name.endsWith(".dll")) && !PatchEvb.magic(head))continue;
+                text.append(directory.getCanonicalPath()).append('|').append(name).append('|').append(file.length()).append('|').append(file.lastModified()).append('|');
+                for(byte value:head)text.append(String.format(Locale.ROOT,"%02x",value&255));text.append('\n');
+            }
+        }
+        try{byte[] hash=MessageDigest.getInstance("SHA-256").digest(text.toString().getBytes(StandardCharsets.UTF_8));StringBuilder out=new StringBuilder();for(byte b:hash)out.append(String.format(Locale.ROOT,"%02x",b&255));return out.toString();}
+        catch(NoSuchAlgorithmException error){throw new IOException(error);}
+    }
     private static String digest(File file)throws IOException{
         try{MessageDigest hash=MessageDigest.getInstance("SHA-256");try(InputStream in=new FileInputStream(file)){byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1)hash.update(b,0,n);}StringBuilder s=new StringBuilder();for(byte b:hash.digest())s.append(String.format(Locale.ROOT,"%02x",b&255));return s.toString();}
         catch(NoSuchAlgorithmException e){throw new IOException(e);}
@@ -132,7 +152,7 @@ final class PatchImport {
                 String name=file.getName();File key=lookup(game,name.substring(0,name.length()-4)+".key");
                 if(key==null)continue;
                 byte[] keyMagic=header(key);
-                if((keyMagic[0]^0x13)!='C'||(keyMagic[1]^0x13)!='P'||(keyMagic[2]^0x13)!='K'||(keyMagic[3]^0x13)!=0)continue;
+                if(!PatchCpk.supportedKeyHeader(keyMagic))continue;
                 Pack pack=new Pack(file,null,PatchCpk.open(file,key));packs.add(pack);for(Item item:pack.items)if(!excluded(item.name))jobs.add(new Job(pack,item));
             }
             long total=0;for(Job job:jobs){PatchEvb.safeName(job.item.name);total=Math.addExact(total,job.item.size);}
@@ -185,6 +205,7 @@ final class PatchImport {
             result.resources=staged.size();result.containers=packs.size();
             record.setProperty("profile",result.profile);record.setProperty("encoding",result.encoding);record.setProperty("engine",result.engine);
             record.setProperty("fontFamily",result.fontFamily);
+            record.setProperty("packageIdentity",packageIdentity(Collections.singletonList(game)));
             record.setProperty("expanded",Integer.toString(result.resources));record.setProperty("preserved",Integer.toString(result.preserved));
             record.setProperty("repaired",Integer.toString(result.repaired));
             Path report=work.resolve("translation.properties");try(OutputStream out=Files.newOutputStream(report)){record.store(out,"OpenBGI offline patch import");}

@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "id": "saclet-cpk-resources",
+  "description": "Saclet translated resources in the transformed CPK-v2 envelope; decoded scripts contain UTF-8 text.",
+  "runtime": {
+    "engine": "1.659",
+    "text_encoding": "utf8",
+    "font_family": "Noto Sans CJK SC"
+  },
+  "sources": [
+    {
+      "format": "cpk-v2",
+      "path": "saclet_cn.cpk",
+      "key": "saclet_cn.key",
+      "select": ["*"]
+    }
+  ]
+}

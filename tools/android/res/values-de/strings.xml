@@ -264,7 +264,7 @@
     <string name="patch_not_needed">"Keine Übersetzungsdateien müssen entpackt werden."</string>
     <string name="patch_progress">"Übersetzung wird entpackt: %1$d / %2$d"</string>
     <string name="compat_not_complete">"Prüfung nicht abgeschlossen"</string>
-    <string name="compat_findings">"Fehlende oder nicht unterstützte Befehlstypen: %1$d"</string>
+    <string name="compat_findings">"Kompatibilitätshinweise: %1$d"</string>
     <string name="compat_partial">"Teilprüfung"</string>
     <string name="compat_pass">"Keine fehlenden Befehle gefunden."</string>
     <string name="compat_recheck">"Kompatibilität: erneut prüfen"</string>
@@ -298,4 +298,9 @@
     <string name="patch_check_warning">"Warnungen"</string>
     <string name="patch_check_reject">"Patch abgelehnt"</string>
     <string name="compat_container_unreadable">Nicht lesbare Einträge im Quellarchiv: %1$d.</string>
+    <string name="shelf_title">Visual-Novel-Bibliothek</string>
+    <string name="last_played">Zuletzt gespielt</string>
+    <string name="compat_candidates">"Mögliche Profile aus %1$d Skripten (OpenBGI Android, unbestätigt)\n%2$s"</string>
+    <string name="compat_preferred">"Nach Skriptparametern zuerst versuchen: %1$s"</string>
+    <string name="compat_mode_mismatch">"Ein Anzeigemodus wird möglicherweise nicht unterstützt"</string>
 </resources>

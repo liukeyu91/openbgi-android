@@ -88,6 +88,14 @@ static void TestDefaults(void)
 		CHECK(gEngine->seSlots == 128 && gEngine->screenModes == 16);
 		CHECK(!strcmp(Engine_ProductName(), "MakingLoversFullHD"));
 	}
+	{
+		const uint8_t saclet[] = "Saclet", unrelated[] = "SacletX";
+		CHECK(Engine_DetectGame(saclet, sizeof saclet) != NULL && !strcmp(gEngine->name, "1.659"));
+		CHECK(!strcmp(Engine_ProductName(), "Saclet") && gEngine->gen == GEN_1_659 && gEngine->compat == 172);
+		CHECK(gEngine->screenModes == 0 && gEngine->seSlots == 0);
+		CHECK(Engine_FindGame(unrelated, sizeof unrelated) == -1);
+		CHECK(Engine_FindGame(saclet, sizeof saclet - 1) == -1);
+	}
 	CHECK(Engine_GameAt(0, &g) && strcmp(g.match, "NurseryRhymeTrial") == 0 && strcmp(g.product, "NurseryRhyme") == 0);
 	CHECK(Engine_GameAt(1, &g) && strcmp(g.product, g.match) == 0 && strcmp(g.name, g.match) == 0 && g.directory == NULL);
 	CHECK(!Engine_GameAt(n, &g));

@@ -228,10 +228,26 @@ static void RenderTest(void)
         for(x=0;x<70;x++)patch[x]=0x00123456;
         before=OsAndroid_RenderStats();OS_BlitToWindow(NULL,31,47,10,7,&small,0,0);
         Check("EGL partial frame",RenderWait(before.frames));after=OsAndroid_RenderStats();
-        Check("EGL narrow upload bytes",after.bytes-before.bytes==10*7*4 && after.partial==before.partial+1 && after.full==before.full);
+        int whole=OsAndroid_UploadMode()==ANDROID_UPLOAD_FULL;
+        uint64_t bytes=whole ? 1280u*720*4 : 10u*7*4;
+        Check("EGL narrow upload bytes",after.bytes-before.bytes==bytes &&
+            after.packedBytes-before.packedBytes==(whole ? 0 : bytes) &&
+            after.partial==before.partial+1 && after.full==before.full);
         Check("EGL narrow upload keeps neighbors",RenderPixel(31,47)==0xff563412u && RenderPixel(40,53)==0xff563412u && RenderPixel(30,47)==0xff0000ffu && RenderPixel(41,53)==0xff0000ffu);
         before=after;OS_BlitToWindow(NULL,-4,-3,10,7,&small,0,0);RenderWait(before.frames);
         Check("EGL clipped upload",RenderPixel(0,0)==0xff563412u && RenderPixel(5,3)==0xff563412u && RenderPixel(6,3)==0xff0000ffu);
+        before=OsAndroid_RenderStats();
+        OS_BlitToWindow(NULL,100,100,10,7,&small,0,0);
+        OS_BlitToWindow(NULL,1100,600,10,7,&small,0,0);
+        Check("EGL distant patches presented",RenderWait(before.frames));
+        after=OsAndroid_RenderStats();
+        int split=OsAndroid_UploadMode()==ANDROID_UPLOAD_RECTS;
+        bytes=whole ? 1280u*720*4 : split ? 2u*10*7*4 : 1010u*507*4;
+        Check("EGL distant patch upload",after.bytes-before.bytes==bytes &&
+            after.packedBytes-before.packedBytes==(whole ? 0 : bytes) &&
+            after.partial-before.partial==(uint64_t)(split ? 2 : 1));
+        Check("EGL distant patch pixels",RenderPixel(100,100)==0xff563412u &&
+            RenderPixel(1109,606)==0xff563412u && RenderPixel(500,300)==0xff0000ffu);
     }
     {
         uint16_t rgb[]={0x7c00,0x03e0,0x001f,0x7fff,0,0x7c00};OsSurface_t small={rgb,6,3,2,16};
