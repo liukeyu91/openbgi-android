@@ -4,6 +4,8 @@
 
 BGI／Ethornell 视觉小说引擎 [OpenBGI](https://openbgi.net) 的 Android 移植。支持 Android 9 及以上的 ARM64 设备，游戏文件需自行准备。
 
+注意，在1.0.4版本后，除了上游重大更新以及严重兼容性bug以外，本仓库暂停维护（除非我又有时间来维护）
+
 ## 开始使用
 
 1. 从 [Releases](https://github.com/liukeyu91/openbgi-android/releases) 下载 APK。全功能包可原地读取游戏目录、ISO／UDF 镜像和 ZIP。SAF 包通过系统文件选择器复制导入游戏目录。
