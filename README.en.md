@@ -4,6 +4,8 @@
 
 An Android port of [OpenBGI](https://openbgi.net), a BGI/Ethornell visual novel engine. Requires an ARM64 device running Android 9 or later. Bring your own game files.
 
+Please note that starting from version 1.0.4, this repository is no longer actively maintained, except for major upstream updates and critical compatibility bug fixes (unless I have time to resume maintenance).
+
 ## Getting started
 
 1. Download an APK from [Releases](https://github.com/liukeyu91/openbgi-android/releases). The full APK reads game folders, ISO/UDF images, and ZIP archives in place. The SAF APK imports game folders through the Android file picker.
