@@ -14,6 +14,7 @@
 #include "bgi/os.h"
 #include "bgi/display.h"
 #include "bgi/gfx.h"
+#include "bgi/panel.h"
 #include "bgi/gfx/gfxmgr.h"
 #include "bgi/gfx/bmpmgr.h"
 #include "bgi/gfx/bmpops.h"
@@ -287,6 +288,16 @@ static void RunProfile(const EngineProfile_t* profile)
     TestDisplay(profile);
     TestSound(profile);
     TextMetrics_Clear();
+    Gfx_Destroy();
+    CHECK(!gGfx && !gDispGfx && !gTextGfx && !gPanelGfx && !gWorkerPool);
+    CHECK(!gBmpMgr && !gGfxBmpMgr && !gDispBmpMgr && !gTextBmpMgr && !gPanelBmpMgr);
+    {
+        Bmp_t back = {0};
+        back.w = 1;
+        Gfx_GetBackBmp(&back);
+        CHECK(!back.pixels && !back.w && !back.h && !back.pitch && !back.mode && !back.bpp);
+    }
+    // A second teardown must not free the stale worker-pool pointer.
     Gfx_Destroy();
     Thread_Delete(thread);
     thread = NULL;

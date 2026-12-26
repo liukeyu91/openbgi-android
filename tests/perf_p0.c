@@ -211,10 +211,14 @@ static int SceneOpen(Scene_t* s, const char* id, int w, int h, uint32_t bandPixe
 	return 1;
 }
 
-static void SceneClose(Scene_t* s)
+static void SceneClose(Scene_t* s, Sprite_t* const* sprites, size_t count)
 {
+	size_t i;
+	// The compositor only owns its list nodes; our stack sprites own their caches.
 	Compositor_Dtor(&s->comp);
 	WorkerPool_Delete(s->pool);
+	for(i = 0; i < count; ++i)
+		Sprite_Dtor(sprites[i]);
 	BmpMgr_Delete(s->bmps);
 	Bmp_Free(&s->screen.bmp);
 	free(s->packBuf);
@@ -412,7 +416,7 @@ static void SceneS00(const char* outDir, int frames)
 	if(!csv)
 	{
 		CHECK(0 && "csv open"); // a missing output dir must not pass silently
-		return;
+		goto cleanup;
 	}
 	CsvHeader(csv);
 	for(i = 0; i < frames; i++)
@@ -434,7 +438,8 @@ static void SceneS00(const char* outDir, int frames)
 	fclose(csv);
 	snprintf(path, sizeof path, "%s/S00.ppm", outDir);
 	PpmWrite(path, &s.screen.bmp);
-	SceneClose(&s);
+cleanup:
+	SceneClose(&s, (Sprite_t*[]){&bg, &a, &b}, 3);
 }
 
 // ---- S01: two small updates at opposite corners ------------------------------
@@ -490,7 +495,7 @@ static void SceneS01(const char* outDir, int frames)
 	if(!csv)
 	{
 		CHECK(0 && "csv open"); // a missing output dir must not pass silently
-		return;
+		goto cleanup;
 	}
 	CsvHeader(csv);
 	for(i = 0; i < frames; i++)
@@ -551,7 +556,8 @@ static void SceneS01(const char* outDir, int frames)
 	}
 	snprintf(path, sizeof path, "%s/S01.ppm", outDir);
 	PpmWrite(path, &s.screen.bmp);
-	SceneClose(&s);
+cleanup:
+	SceneClose(&s, (Sprite_t*[]){&bg, &a, &b}, 3);
 }
 
 // ---- S02: three crossing semi-transparent sprites ----------------------------
@@ -626,8 +632,10 @@ static void SceneS02(const char* outDir, int w, int h, int frames, S02Result_t* 
 	csv = fopen(path, "w");
 	if(!csv || !all)
 	{
-		CHECK(0 && "csv open");
-		return;
+		CHECK(0 && "csv open or frame allocation");
+		if(csv)
+			fclose(csv);
+		goto cleanup;
 	}
 	CsvHeader(csv);
 	for(i = 0; i < frames; i++)
@@ -692,7 +700,10 @@ static void SceneS02(const char* outDir, int w, int h, int frames, S02Result_t* 
 		double* v = (double*)calloc((size_t)n, sizeof *v);
 		int j;
 		if(!v)
-			return;
+		{
+			CHECK(0 && "statistics allocation");
+			goto cleanup;
+		}
 		for(j = 0; j < n; j++)
 			v[j] = all[j].compose_us;
 		qsort(v, (size_t)n, sizeof *v, CmpDouble);
@@ -710,8 +721,9 @@ static void SceneS02(const char* outDir, int w, int h, int frames, S02Result_t* 
 			(unsigned long long)out->csum);
 		free(v);
 	}
+cleanup:
 	free(all);
-	SceneClose(&s);
+	SceneClose(&s, (Sprite_t*[]){&bg, &s0, &s1, &s2}, 4);
 }
 
 // ---- S03: the serial fallback paints the same pixels -------------------------
@@ -801,7 +813,7 @@ static void SceneS03(const char* outDir)
 		PpmWrite(path, &s.screen.bmp);
 	}
 	(void)i;
-	SceneClose(&s);
+	SceneClose(&s, (Sprite_t*[]){&bg, &s0, &s1, &s2}, 4);
 }
 
 // ---- main --------------------------------------------------------------------

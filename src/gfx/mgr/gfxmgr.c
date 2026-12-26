@@ -390,6 +390,11 @@ void Gfx_Destroy(void)
 	if(gGfx)
 	{
 		Gfx_Dtor(gGfx);
+		// The next manager constructs its background before publishing itself.
+		// It must see no previous back buffer, not a freed manager.
+		DispObj_SetGfxPtr(NULL);
+		Text_SetGfxPtr(NULL);
+		Panel_SetGfxPtr(NULL);
 		BGI_Free(gGfx);
 		gGfx = NULL;
 	}
@@ -397,6 +402,12 @@ void Gfx_Destroy(void)
 	{
 		BmpMgr_Delete(gBmpMgr);
 		gBmpMgr = NULL;
+		Gfx_SetBmpMgrPtr(NULL);
+		DispObj_SetBmpMgrPtr(NULL);
+		Text_SetBmpMgrPtr(NULL);
+		Panel_SetBmpMgrPtr(NULL);
+		Ptcl_SetBmpMgrPtr(NULL);
+		Pattern_SetBmpMgrPtr(NULL);
 	}
 	ToneCurve_FreeAll(); // (the original keeps them on the manager)
 	if(gArcMgr)
@@ -409,5 +420,8 @@ void Gfx_Destroy(void)
 	Ruby_Clear();
 	Loader_FreeCache();
 	if(gWorkerPool)
+	{
 		WorkerPool_Delete(gWorkerPool);
+		gWorkerPool = NULL;
+	}
 }

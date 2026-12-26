@@ -5,7 +5,7 @@
 
 | Version | Changes |
 | --- | --- |
-| 1.0.5-android | Improve dual-core engine detection and legacy BGI compatibility. Add offline SE-capacity evidence and opcode-contract auditing; fix translation import identity, shortened IPL detection and verified patch-profile selection. |
+| 1.0.5-android | Improve dual-core engine detection and legacy BGI compatibility. Add offline SE-capacity evidence and opcode-contract auditing; fix translation import identity, shortened IPL detection, verified patch-profile selection and graphics-manager lifetime handling. |
 | 1.0.4-android | Redesign the library and fix stray focus outlines. Improve resource loading, frame pacing, translation startup, and compatibility reports. Fix ripple map allocation in both cores, with CP932 support in each. |
 | 1.0.3-android | Ships the OpenBGI 1.1 core alongside OpenBGI Android, both with CP932. Adds a virtual mouse, reduces image and audio loading stalls, and improves MakingHD and Lovepical Poppy compatibility. |
 | 1.0.2-android | Both the full and the SAF APK carry the two cores (the Android one and the upstream one), with CP932 (Windows-31J) support. The upstream core takes in 1.680: LovepicalPoppy boots to its title. The library takes ISO/UDF disc images and ZIP archives in place, without copying resources, and migrates the saves the medium ships. Fix a crash when preloading large images. |
