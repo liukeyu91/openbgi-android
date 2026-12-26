@@ -254,8 +254,13 @@ class MatrixTests(unittest.TestCase):
             self.assertEqual(md.read_text(encoding='utf-8'), 'existing')
 
     def test_four_existing_real_output_replays(self):
-        root = Path(__file__).resolve().parents[5]
-        outputs = root / 'outputs' / 'p5-replay-2026-12-05'
+        # This optional integration check uses private local replay reports;
+        # public CI and source archives must not require or bundle them.
+        outputs = next((parent / 'outputs' / 'p5-replay-2026-12-05'
+                        for parent in Path(__file__).resolve().parents
+                        if (parent / 'outputs' / 'p5-replay-2026-12-05').is_dir()), None)
+        if outputs is None:
+            self.skipTest('private real-output replay fixtures not supplied')
         for name in ('making', 'cn', 'en', 'tc'):
             path = outputs / (name + '-replay.json')
             with self.subTest(report=name):
