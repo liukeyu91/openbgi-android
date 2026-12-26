@@ -36,7 +36,7 @@ final class ArchiveTextSamples {
     private static int priority(String name){
         String n=name.toLowerCase(Locale.ROOT);
         if(n.contains("prologue") || n.startsWith("start") || n.startsWith("opening"))return 0;
-        if(n.equals("main") || n.equals("init") || n.startsWith("common"))return 1;
+        if(n.equals("main") || n.equals("init") || n.startsWith("common") || n.endsWith("_01"))return 1;
         return 2;
     }
     private static boolean possible(String n){
@@ -150,7 +150,10 @@ final class ArchiveTextSamples {
         }
     }
     private static void sample(List<Entry> entries,Result r,boolean patchCheck)throws IOException {
-        entries.sort(Comparator.comparingInt((Entry e)->priority(e.name)).thenComparing(e->e.name).thenComparing(e->e.source));
+        // Loose scripts override the archives. Sample them before archive sounds
+        // and images can exhaust the bounded prefix reads.
+        entries.sort(Comparator.comparingInt((Entry e)->e.source.contains(" / ") ? 1 : 0)
+            .thenComparingInt(e->priority(e.name)).thenComparing(e->e.name).thenComparing(e->e.source));
         Set<String> seen=new HashSet<>();long budget=32*1024*1024;int tried=0;
         for(Entry e:entries){
             cancelled();if(r.samples.size()>=MAX_SAMPLES || r.scenes>=8 || tried++>=128 || budget<=0){r.limited=true;break;}

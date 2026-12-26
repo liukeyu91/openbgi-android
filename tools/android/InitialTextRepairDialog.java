@@ -33,7 +33,7 @@ final class InitialTextRepairDialog {
                     });
                 }).setNegativeButton(activity.getString(R.string.cancel),null).create();
             dialog.setOnDismissListener(d->{if(open.get(activity)==dialog)open.remove(activity);});
-            dialog.setCanceledOnTouchOutside(false);open.put(activity,dialog);dialog.show();
+            dialog.setCanceledOnTouchOutside(false);open.put(activity,dialog);dialog.show();Ui.style(dialog);
             return true;
         });
         ActionMode.Callback actions=new ActionMode.Callback(){
@@ -63,7 +63,7 @@ final class InitialTextRepairDialog {
         int pad=(int)(16*activity.getResources().getDisplayMetrics().density);title.setPadding(pad,pad,pad,pad);title.setTextSize(14);
         AlertDialog dialog=new AlertDialog.Builder(activity).setCustomTitle(title).setItems(labels,null).setNegativeButton(activity.getString(R.string.cancel),null).create();
         dialog.setOnDismissListener(d->{if(open.get(activity)==dialog)open.remove(activity);});
-        dialog.setCanceledOnTouchOutside(false);open.put(activity,dialog);dialog.show();
+        dialog.setCanceledOnTouchOutside(false);open.put(activity,dialog);dialog.show();Ui.style(dialog);
         dialog.getListView().setOnItemClickListener((parent,view,at,id)->{
             if(activity.isFinishing() || activity.isDestroyed() || !stillCurrent.getAsBoolean()){
                 Toast.makeText(activity,activity.getString(R.string.field_changed),Toast.LENGTH_SHORT).show();dialog.dismiss();return;

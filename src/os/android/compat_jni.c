@@ -14,7 +14,7 @@ JNIEXPORT jobjectArray JNICALL Java_org_openbgi_port_NativeProgramInspector_iden
 	if(path && !config)return NULL;
 	if(boot){
 		jsize size=(*env)->GetArrayLength(env,boot);
-		jbyte* data=size<=COMPAT_MAX_PROGRAM?(*env)->GetByteArrayElements(env,boot,NULL):NULL;
+		jbyte* data=size<=(jsize)COMPAT_MAX_PROGRAM?(*env)->GetByteArrayElements(env,boot,NULL):NULL;
 		if(data){
 			const char* selected=Compat_Configure(config,"auto",(const uint8_t*)data,(uint32_t)size);
 			(*env)->ReleaseByteArrayElements(env,boot,data,JNI_ABORT);
@@ -146,4 +146,28 @@ JNIEXPORT jintArray JNICALL Java_org_openbgi_port_NativeProgramInspector_inspect
 	output=(*env)->NewIntArray(env,count);
 	if(output)(*env)->SetIntArrayRegion(env,output,0,count,values);
 	return output;
+}
+
+JNIEXPORT jstring JNICALL Java_org_openbgi_port_NativeProgramInspector_bootProduct(
+	JNIEnv* env, jobject self, jbyteArray program)
+{
+	char product[64] = "";
+	jsize size = (*env)->GetArrayLength(env,program);
+	jbyte* bytes = size <= (jsize)COMPAT_MAX_PROGRAM ? (*env)->GetByteArrayElements(env,program,NULL) : NULL;
+	if(bytes) {
+		Compat_BootProduct((const uint8_t*)bytes,(uint32_t)size,product,sizeof product);
+		(*env)->ReleaseByteArrayElements(env,program,bytes,JNI_ABORT);
+	}
+	return (*env)->NewStringUTF(env,product);
+}
+
+JNIEXPORT jint JNICALL Java_org_openbgi_port_NativeProgramInspector_slotFit(
+	JNIEnv* env, jobject self, jbyteArray program)
+{
+	jsize size = (*env)->GetArrayLength(env,program);
+	jbyte* bytes = size <= (jsize)COMPAT_MAX_PROGRAM ? (*env)->GetByteArrayElements(env,program,NULL) : NULL;
+	if(!bytes) return 0;
+	int fit = Compat_SlotFit((const uint8_t*)bytes,(uint32_t)size);
+	(*env)->ReleaseByteArrayElements(env,program,bytes,JNI_ABORT);
+	return fit;
 }

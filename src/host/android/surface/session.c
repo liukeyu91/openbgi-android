@@ -200,6 +200,7 @@ __attribute__((visibility("default"))) int OsAndroid_RunUpstream(AndroidHost_t* 
     // The launcher decision belongs to this selected core/session, not a later
     // reread of mutable per-game settings in the compare DSO.
     if(!host->hasLaunchPlan) { OsAndroid_Log("Missing verified launch plan."); return 1; }
+    snprintf(settings.product,sizeof settings.product,"%s",host->plannedProduct);
     snprintf(settings.profile,sizeof settings.profile,"%s",host->plannedProfile);
     snprintf(settings.encoding,sizeof settings.encoding,"%s",host->plannedEncoding);
     snprintf(settings.archiveLanguage,sizeof settings.archiveLanguage,"%s",host->plannedLanguage);
@@ -207,7 +208,7 @@ __attribute__((visibility("default"))) int OsAndroid_RunUpstream(AndroidHost_t* 
     char coreName[32], log[48];
     snprintf(coreName,sizeof coreName,"OpenBGI %u.%u",
         (unsigned)(version>>16),(unsigned)(version&0xffff));
-    char args[96];
+    char args[224];
     const char* error=AndroidHostGameOptions(&settings,args,sizeof args);
     if(error) { OsAndroid_Log(error); OS_MessageBox(error,coreName,0); return 1; }
     snprintf(log,sizeof log,"Engine: %s",coreName);

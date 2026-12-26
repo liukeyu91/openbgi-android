@@ -42,6 +42,33 @@ static int CheckOffline(const uint8_t* code, uint32_t size, CompatResult_t* resu
 {
 	return CheckMode(code, size, result, 1);
 }
+static void ProductChecks(void)
+{
+	/* local 8, product, local 8, literal at 18, streq, branch to return */
+	const uint8_t body[] = {4,8,0,0x80,0xe8,4,8,0,5,10,0,0x69,6,5,0,0x15,1,0x17,
+		'N','e','w','_','0','7',0};
+	uint8_t file[16 + sizeof body] = {16};
+	char id[64];
+	memcpy(file+16,body,sizeof body);
+	Put32(file+4,sizeof body);
+	CHECK(Compat_BootProduct(file,sizeof file,id,sizeof id) && !strcmp(id,"New_07"));
+	Put32(file+4,sizeof body+420);
+	CHECK(Compat_BootProduct(file,sizeof file,id,sizeof id) && !strcmp(id,"New_07"));
+	CHECK(!Compat_BootProduct(file,sizeof file-1,id,sizeof id));
+	CHECK(!Compat_BootProduct(file,sizeof file,id,5));
+	file[16+6]=9;
+	CHECK(!Compat_BootProduct(file,sizeof file,id,sizeof id));
+	file[16+6]=8;
+	file[16+21]=' ';
+	CHECK(!Compat_BootProduct(file,sizeof file,id,sizeof id));
+	file[16+21]='_';
+	Put32(file+4,sizeof body+65537);
+	CHECK(!Compat_BootProduct(file,sizeof file,id,sizeof id));
+	Put32(file+4,sizeof body);
+	file[16]=0x17;
+	CHECK(!Compat_BootProduct(file,sizeof file,id,sizeof id));
+}
+
 int main(void)
 {
 	CompatResult_t result;
@@ -59,6 +86,7 @@ int main(void)
 	const uint8_t boot[] = "CompatibilityFixture";
 	const uint8_t services[] = {0x77, 0x80, 0x26, 0x81, 0x2c, 0x81, 0x2d, 0x81, 0x39, 0x81, 0xe0, 0x17};
 	OS_Init();
+	ProductChecks();
 	CHECK(!Compat_Configure(NULL, "auto", NULL, 0));
 	CHECK(!Compat_Configure(NULL, "not-a-profile", NULL, 0));
 	CHECK(Compat_Configure(NULL, "1.492", NULL, 0) != NULL);
@@ -213,6 +241,10 @@ int main(void)
 		const uint8_t overflow[] = {2,255,255,255,127,0,1,0x20,0,64,0xa0,9,0x17};
 		uint8_t boundary[] = {1,63,0,0,64,0xa0,9,0x17};
 		CHECK(Compat_Configure(NULL,"1.659",NULL,0)!=NULL);
+		uint8_t file[16+sizeof fdShape]={16};
+		Put32(file+4,sizeof fdShape);
+		memcpy(file+16,fdShape,sizeof fdShape);
+		CHECK(Compat_SlotFit(file,sizeof file)==-1);
 		CHECK(Check(fdShape,sizeof fdShape,&result) && !result.evidenceCount && !result.count);
 		CHECK(CheckOffline(fdShape,sizeof fdShape,&result) && result.evidenceCount==1 && result.count==1);
 		CHECK(result.issues[0].kind==5 && result.issues[0].opcode==0xa009 && result.issues[0].offset==10);
@@ -235,6 +267,7 @@ int main(void)
 		CHECK(CheckOffline(boundary,sizeof boundary,&result) && result.count==1 && result.evidence[0].value==128);
 		CHECK(Compat_Configure(NULL,"1.659.8",NULL,0)!=NULL && CheckOffline(fdShape,sizeof fdShape,&result) &&
 			!result.count && result.evidence[0].aux==128);
+		CHECK(Compat_SlotFit(file,sizeof file)==1);
 	}
 	OS_Shutdown();
 	if(failures)

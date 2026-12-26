@@ -22,7 +22,7 @@ MAKE
     cd "$root/tools/android"
     sh generate-profiles.sh "$out/EngineProfiles.java"
     javac -encoding UTF-8 -d "$out" "$out/EngineProfiles.java" tests/ProfileBlindTest.java \
-        NativeProgramInspector.java ProgramCompatibility.java CompatibilityCache.java ArchiveTextSamples.java ArchiveLanguage.java \
+        NativeProgramInspector.java ProgramCompatibility.java CompatibilityCache.java ResourceInventory.java ArchiveTextSamples.java ArchiveLanguage.java \
         GamePatch.java GameImport.java GameSettings.java GameTextCodec.java EncodingDetector.java Blob.java \
         DiscImage.java ContainerGame.java ResourceLayers.java DirectGame.java SaveBackup.java SaveRestore.java PatchDoctor.java
 )

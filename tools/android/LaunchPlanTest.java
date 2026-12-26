@@ -96,6 +96,102 @@ public final class LaunchPlanTest {
         Files.write(ordinary.resolve("original.exe"),new byte[]{'M','Z',0,0});report(ordinary,"expanded=1\n");
         replaceIdentity(ordinary.toFile(),null);prepareImported(ordinary.toFile(),ordinary.toFile(),analyzer);
     }
+    static void inventory(Path root) throws Exception {
+        Path game = Files.createDirectory(root.resolve("inventory"));
+        Path scripts = Files.createDirectory(game.resolve("Scripts"));
+        Files.write(game.resolve("ipl._bp"), boot());
+        Files.write(scripts.resolve("Opening._BP"), boot());
+        Path image = Files.write(scripts.resolve("Title.png"), new byte[]{1});
+        try (ResourceLayers layers = ResourceLayers.of(game.toFile(), game.toFile())) {
+            String programs = ResourceInventory.programDigest(layers);
+            ResourceInventory all = ResourceInventory.forLaunch(layers);
+            check(programs.equals(all.programDigest()), "both scans agree on program inputs");
+            check(all.resources.size() == 3 && all.resources.get(0).startsWith("scripts/opening._bp|"),
+                "stable nested resource order");
+            for (String dir : new String[]{"UserData", "BACKUP", ".hidden"})
+                Files.write(Files.createDirectory(game.resolve(dir)).resolve("ignored.arc"), new byte[]{1});
+            for (String file : new String[]{"slot.SAV", "slot.sud", "slot.save", "BGIError.txt"})
+                Files.write(game.resolve(file), new byte[]{2});
+            ResourceInventory withSaves = ResourceInventory.forLaunch(layers);
+            check(programs.equals(withSaves.programDigest()) && all.resources.equals(withSaves.resources),
+                "save and log writes do not invalidate a launch");
+            Files.write(image, new byte[]{1, 2});
+            ResourceInventory changed = ResourceInventory.forLaunch(layers);
+            check(programs.equals(changed.programDigest()) && !all.resources.equals(changed.resources),
+                "non-program changes only affect launch resources");
+            Files.write(scripts.resolve("Second._bp"), boot());
+            check(!programs.equals(ResourceInventory.programDigest(layers)), "new nested script invalidates cache");
+        }
+    }
+
+    static void handoff(Path root) throws Exception {
+        Path files = Files.createDirectory(root.resolve("app"));
+        File game = Files.createDirectory(files.resolve("game")).toFile();
+        Files.write(game.toPath().resolve("ipl._bp"), boot());
+        GameSettings settings = settings();
+        Analyzer analyzer = new Analyzer();
+        analyzer.match = true;
+        try (ResourceLayers layers = ResourceLayers.of(game, game)) {
+            for (boolean upstream : new boolean[]{false, true}) {
+                LaunchPlan plan = LaunchPlan.prepare(layers, settings, upstream, analyzer);
+                LaunchPlanFile file = LaunchPlanFile.publish(files.toFile(), "game", plan);
+                Properties saved = LaunchPlanFile.read(files.toFile(), file.token, "game");
+                check(LaunchPlan.verify(layers, settings, upstream, analyzer, saved).identity.equals(plan.identity),
+                    "published plan verifies in engine");
+                check(saved.equals(LaunchPlanFile.read(files.toFile(), file.token, "game")), "recreation reuses token");
+                reject(() -> LaunchPlanFile.read(files.toFile(), file.token, "other"), "无效");
+                reject(() -> LaunchPlanFile.read(files.toFile(), "../" + file.token, "game"), "无效");
+                Path path = files.resolve("launch-plans").resolve(file.token + ".properties");
+                Files.write(path, "entryId=game\nbad=\\uZZZZ".getBytes("UTF-8"));
+                reject(() -> LaunchPlanFile.read(files.toFile(), file.token, "game"), "无效");
+                byte[] oversized = new byte[65536];
+                byte[] header = "entryId=game\n#".getBytes("UTF-8");
+                System.arraycopy(header, 0, oversized, 0, header.length);
+                Files.write(path, oversized);
+                reject(() -> LaunchPlanFile.read(files.toFile(), file.token, "game"), "无效");
+                file.discard();
+                check(!Files.exists(path), "cancelled plan removed");
+                reject(() -> LaunchPlanFile.read(files.toFile(), file.token, "game"), "无效");
+            }
+        }
+    }
+    static void unlisted(Path root)throws Exception{
+        Path game=Files.createDirectory(root.resolve("unlisted"));
+        byte[] start=boot();start[4]=16;
+        Files.write(game.resolve("ipl._bp"),start);
+        Files.write(game.resolve("environ._bp"),boot());
+        Files.write(game.resolve("config._bp"),ProgramCompatibilityTest.program(0x35));
+        class Probe extends ProgramCompatibilityTest.Analyzer {
+            String id="Other_42";
+            public String bootProduct(byte[] boot){return id;}
+            public int slotFit(byte[] bytes){return preference.equals("1.659.8")||preference.equals("1.680")?1:-1;}
+            public String select(String table,String profile,byte[] bytes){
+                preference=profile;
+                return profile.equals("auto")?null:profile;
+            }
+            public int[] analyze(byte[] bytes){
+                if(bytes[16]==0x35)return new int[]{1,2,2,0,0};
+                if(bytes[4]==16 && preference.equals("1.636"))return new int[]{1,2,1,1,1,0x9109,0,2};
+                return super.analyze(bytes);
+            }
+        }
+        Probe probe=new Probe();
+        try(ResourceLayers layers=ResourceLayers.of(game.toFile(),game.toFile())){
+            GameSettings s=settings();
+            for(boolean up:new boolean[]{false,true}){
+                LaunchPlan plan=LaunchPlan.prepare(layers,s,up,probe);
+                check(plan.profile.equals("1.659.8") && plan.product.equals("Other_42"),"slot evidence and product");
+                check(LaunchPlan.verify(layers,s,up,probe,plan.properties()).product.equals("Other_42"),"same product");
+                Properties changed=plan.properties();changed.setProperty("product","Injected");
+                reject(()->LaunchPlan.verify(layers,s,up,probe,changed),"格式无效");
+                probe.id="Another";
+                reject(()->LaunchPlan.verify(layers,s,up,probe,plan.properties()),"不符");
+                probe.id="Other_42";
+            }
+            probe.id="";
+            reject(()->LaunchPlan.prepare(layers,s,false,probe),"手动选择");
+        }
+    }
     static void capabilities(Path root)throws Exception{
         Path game=Files.createDirectory(root.resolve("caps")),env=game.resolve("environ._bp");
         Files.write(game.resolve("ipl._bp"),boot());
@@ -196,8 +292,11 @@ public final class LaunchPlanTest {
                 Files.write(game.resolve("intro"),new byte[]{1,2,3});reject(()->LaunchPlan.verify(layers,settings,false,analyzer,expanded.properties()),"不符");
                 Files.delete(game.resolve("ipl._bp"));reject(()->LaunchPlan.prepare(layers,settings,true,analyzer),"启动脚本");
             }
+            inventory(root);
+            handoff(root);
             embeddedBinding(root);
             capabilities(root);
+            unlisted(root);
             System.out.println("LaunchPlan: "+checks+" checks passed");
         }finally{try(java.util.stream.Stream<Path> paths=Files.walk(root)){paths.sorted(Comparator.reverseOrder()).forEach(p->{try{Files.delete(p);}catch(IOException bad){throw new UncheckedIOException(bad);}});}}
     }

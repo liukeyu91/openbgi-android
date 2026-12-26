@@ -234,3 +234,79 @@ int Compat_CheckProgramOffline(const uint8_t* file, uint32_t size, CompatResult_
 {
 	return CheckProgram(file, size, result, 1);
 }
+
+static int ReadOp(const DisMap_t* m, uint32_t* at, int opcode, AsmInsn_t* in)
+{
+	if(*at >= m->size || m->kind[*at] != DIS_K_CODE ||
+		!Asm_Decode(m->area, m->size, *at, GEN_COUNT, in) ||
+		((in->fam << 8) | in->op) != opcode)
+		return 0;
+	*at += in->len;
+	return 1;
+}
+
+int Compat_BootProduct(const uint8_t* file, uint32_t size, char* out, size_t capacity)
+{
+	DisMap_t m;
+	uint32_t declared, actual, off;
+	const char* found = NULL;
+	if(!file || size <= 16 || size > COMPAT_MAX_PROGRAM || Read32(file) != 16 ||
+		Read32(file+8) || Read32(file+12))
+		return 0;
+	declared = Read32(file+4);
+	actual = size-16;
+	if(!declared || declared > COMPAT_MAX_PROGRAM || declared > actual+65536 ||
+		!Dis_Analyze(file, size, GEN_COUNT, NULL, &m))
+		return 0;
+
+	/* The disassembler reports a shortened data suffix once. Never read
+	 * past the available bytes, or infer a name from an unrelated string. */
+	if(m.problems != (declared > actual))
+	{
+		Dis_FreeMap(&m);
+		return 0;
+	}
+	for(off=0; off<m.size; ++off)
+	{
+		AsmInsn_t a, b, literal, branch, op;
+		uint32_t pos = off, len;
+		const char* name;
+		if(m.area[off] != 4 || !ReadOp(&m,&pos,4,&a) ||
+			!ReadOp(&m,&pos,0x80e8,&op) || !ReadOp(&m,&pos,4,&b) || a.v[0] != b.v[0] ||
+			!ReadOp(&m,&pos,5,&literal) || literal.targetKind != 2 || literal.target >= m.size ||
+			!ReadOp(&m,&pos,0x69,&op) || !ReadOp(&m,&pos,6,&branch) ||
+			!ReadOp(&m,&pos,0x15,&op) || branch.target >= m.size || m.kind[branch.target] != DIS_K_CODE)
+			continue;
+		len = Dis_StringLength(&m, literal.target);
+		name = (const char*)m.area + literal.target;
+		if(len < 3 || len >= capacity || len >= m.size-literal.target ||
+			strspn(name,"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-") != len ||
+			(found && strcmp(name,found)))
+		{
+			found = NULL;
+			break;
+		}
+		found = name;
+	}
+	if(found) strcpy(out,found);
+	Dis_FreeMap(&m);
+	return found != NULL;
+}
+
+int Compat_SlotFit(const uint8_t* file, uint32_t size)
+{
+	CompatResult_t result;
+	uint32_t i;
+	int fit = 0;
+	if(!Compat_CheckProgramOffline(file,size,&result) || result.problems ||
+		result.evidenceCount != result.evidenceTotal)
+		return 0;
+	for(i=0; i<result.evidenceCount; ++i)
+	{
+		const CompatEvidence_t* e = &result.evidence[i];
+		if(e->kind != 4) continue;
+		if(e->value >= e->aux) return -1;
+		fit = 1;
+	}
+	return fit;
+}

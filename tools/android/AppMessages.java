@@ -89,7 +89,7 @@ final class AppMessages {
         return text.toString();
     }
 
-    private static String compatibilitySummary(Context context, ProgramCompatibility.Status status, int findings) {
+    static String compatibilitySummary(Context context, ProgramCompatibility.Status status, int findings) {
         switch (status) {
             case RECHECK: return context.getString(R.string.compat_recheck);
             case INCOMPLETE: return context.getString(R.string.compat_not_complete);

@@ -313,4 +313,5 @@
     <string name="caps_standard">"Table standard"</string>
     <string name="caps_probe">"Détection par script (expérimental)"</string>
     <string name="caps_reset">"Rétablir les valeurs du profil"</string>
+    <string name="verifying_launch">Vérification du lancement…</string>
 </resources>

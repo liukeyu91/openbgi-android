@@ -10,7 +10,7 @@ trap 'rm -rf "$out"' EXIT HUP INT TERM
     cd "$root/tools/android"
     sh generate-profiles.sh "$out/EngineProfiles.java"
     javac -encoding UTF-8 -d "$out" "$out/EngineProfiles.java" tests/ProfileSnapshot.java \
-        ProgramCompatibility.java CompatibilityCache.java ArchiveTextSamples.java ArchiveLanguage.java \
+        ProgramCompatibility.java CompatibilityCache.java ResourceInventory.java ArchiveTextSamples.java ArchiveLanguage.java \
         GamePatch.java GameImport.java GameSettings.java GameTextCodec.java EncodingDetector.java Blob.java \
         DiscImage.java ContainerGame.java ResourceLayers.java DirectGame.java SaveBackup.java SaveRestore.java PatchDoctor.java
 )

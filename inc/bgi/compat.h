@@ -32,7 +32,12 @@ typedef struct CompatResult {
  * serializes a configure/check session. No engine initialization or execution. */
 const char* Compat_Configure(const char* gamesJson, const char* profile, const uint8_t* boot, uint32_t size);
 int Compat_CheckProgram(const uint8_t* file, uint32_t size, CompatResult_t* result);
-/* The host replay has extra evidence/issue kinds; do not use its output for
- * the Android JNI v2 protocol or automatic profile selection. */
+/* A product must be a literal compared with the same local buffer filled by
+ * 80 E8, followed by a conditional branch. Only ASCII option-safe IDs. */
+int Compat_BootProduct(const uint8_t* file, uint32_t size, char* out, size_t capacity);
+/* Returns zero without a reliable literal, -1 for insufficient slots, +1 for
+ * enough slots. Used only to rank otherwise viable startup profiles. */
+int Compat_SlotFit(const uint8_t* file, uint32_t size);
+/* Extended evidence stays outside the Android JNI v2 report. */
 int Compat_CheckProgramOffline(const uint8_t* file, uint32_t size, CompatResult_t* result);
 #endif

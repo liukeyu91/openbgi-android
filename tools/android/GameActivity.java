@@ -31,14 +31,8 @@ import android.view.View;
 import android.view.WindowManager;
 import android.widget.Toast;
 import java.io.File;
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.nio.file.Files;
-import java.nio.file.LinkOption;
 import java.util.Properties;
-import java.util.UUID;
 
 /** A single session in :engine. Android UI never calls into the VM directly. */
 public final class GameActivity extends Activity implements SurfaceHolder.Callback, InputManager.InputDeviceListener {
@@ -52,7 +46,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     private boolean ready, resumed, focused, surfaceReady, framePosted;
     private SurfaceView surface;
     private GameSettings settings;
-    private GameDataLock saveLock,patchLock;
+    private PreparedLaunch activeLaunch;
     private TouchInput touch;
     private VirtualMouse virtualMouse;
     private View mouseCursor;
@@ -72,7 +66,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     private native void nativeDialogResult(int serial, int result);
     private native void nativeEditChanged(byte[] text, int revision, boolean ime);
     private native boolean nativeCreate(String internal, String external, int scaleMode,long sessionEpoch,boolean upstream,
-        String plannedProfile,String plannedEncoding,String plannedLanguage,
+        String plannedProfile,String plannedEncoding,String plannedLanguage,String plannedProduct,
         int specifiedCaps,int enabledCaps,int displayMask);
     private native void nativeFontFamily(String family);
     private native void nativeSurface(Surface surface);
@@ -115,8 +109,20 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         super.onCreate(state);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        TextView loading=new TextView(this);
-        loading.setText("正在验证启动计划…");loading.setGravity(Gravity.CENTER);
+        LinearLayout loading = Ui.column(this);
+        loading.setBackgroundColor(0xff101c19);
+        loading.setGravity(Gravity.CENTER);
+        android.widget.ImageView logo = new android.widget.ImageView(this);
+        logo.setImageResource(R.drawable.ic_launcher);
+        loading.addView(logo,new LinearLayout.LayoutParams(Ui.dp(this,56),Ui.dp(this,56)));
+        Ui.space(loading,16);
+        loading.addView(Ui.text(this,getString(R.string.verifying_launch),16,0xffe0eee9,true),
+            new LinearLayout.LayoutParams(-2,-2));
+        Ui.space(loading,12);
+        android.widget.ProgressBar bar = new android.widget.ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
+        bar.setIndeterminate(true);
+        bar.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(Ui.TINT));
+        loading.addView(bar,new LinearLayout.LayoutParams(Ui.dp(this,180),-2));
         setContentView(loading);
         final String token=getIntent().getStringExtra(PLAN_TOKEN), entryId=getIntent().getStringExtra(ENTRY_ID);
         final boolean upstream=BuildFeatures.DUAL_CORE && getIntent().getBooleanExtra(UPSTREAM,false);
@@ -129,33 +135,49 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         GameSettings settings;
         LaunchPlan plan;
         GameDataLock saveLock,patchLock;
-        public void close(){
-            if(saveLock!=null){saveLock.close();saveLock=null;}
-            if(patchLock!=null){patchLock.close();patchLock=null;}
+
+        void lockData() throws IOException {
+            if (DirectGame.linked(game) || ContainerGame.linked(game)) {
+                saveLock = GameDataLock.acquire(game);
+                return;
+            }
+            if (!game.equals(storage)) patchLock = GameDataLock.acquire(game);
+            saveLock = GameDataLock.acquire(storage);
+        }
+
+        void prepareData() throws IOException {
+            if (ContainerGame.linked(game)) {
+                data = ContainerGame.data(game);
+                if (data == null) data = ContainerGame.data(game, null);
+            } else {
+                data = DirectGame.data(game, storage);
+            }
+            SaveRestore.recover(data);
+            settings = TranslationRuntime.prepare(game, storage);
+        }
+
+        void verify(boolean upstream, Properties saved) throws IOException {
+            try (ResourceLayers layers = ResourceLayers.of(game, storage)) {
+                plan = LaunchPlan.verify(layers, settings, upstream, new NativeProgramInspector(), saved);
+            }
+            // Resolved defaults are session-only. Leave the player's choices on disk.
+            settings.encoding = plan.encoding;
+            settings.archiveLanguage = plan.archiveLanguage;
+            settings.profile = plan.profile;
+        }
+
+        @Override public void close(){
+            if(saveLock!=null)saveLock.close();
+            if(patchLock!=null)patchLock.close();
         }
     }
-    private static IOException invalidPlan(){return new IOException("启动计划缺失或无效，请返回游戏库重新启动");}
-    private Properties readLaunchPlan(String token,String entryId)throws IOException {
-        if(token==null || !token.matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}") ||
-            !UUID.fromString(token).toString().equals(token) || entryId==null || !entryId.matches("[a-z0-9-]{1,79}"))throw invalidPlan();
-        File directory=new File(getFilesDir(),"launch-plans"), file=new File(directory,token+".properties");
-        if(Files.isSymbolicLink(directory.toPath()) || !Files.isRegularFile(file.toPath(),LinkOption.NOFOLLOW_LINKS) || file.length()>=65536)throw invalidPlan();
-        ByteArrayOutputStream bytes=new ByteArrayOutputStream();
-        try(InputStream in=Files.newInputStream(file.toPath(),LinkOption.NOFOLLOW_LINKS)){
-            byte[] buffer=new byte[4096];int n;
-            while((n=in.read(buffer))!=-1){if(bytes.size()+n>=65536)throw invalidPlan();bytes.write(buffer,0,n);}
-        }catch(IOException error){throw new IOException("无法读取启动计划，请返回游戏库重新启动",error);}
-        Properties saved=new Properties();
-        try{saved.load(new ByteArrayInputStream(bytes.toByteArray()));}
-        catch(IllegalArgumentException error){throw invalidPlan();}
-        if(!entryId.equals(saved.getProperty("entryId")))throw invalidPlan();
-        // Retain the file: Android recreation reuses the same Intent token.
-        return saved;
+    private boolean preparationCancelled() {
+        return destroyed || Thread.currentThread().isInterrupted();
     }
     private void prepareLaunch(String token,String entryId,boolean upstream){
         PreparedLaunch launch=new PreparedLaunch();boolean handedOff=false;
         try{
-            Properties saved=readLaunchPlan(token,entryId);
+            Properties saved=LaunchPlanFile.read(getFilesDir(),token,entryId);
             launch.game=GameSettings.activeGame(getFilesDir());
             if(!entryId.equals(launch.game.getName()))throw new IOException("启动计划不是当前游戏，请返回游戏库重新启动");
             launch.external=getExternalFilesDir(null);
@@ -164,33 +186,19 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
                 if(launch.external==null)throw new IOException(getString(R.string.game_folder_unavailable));
                 launch.storage=new File(launch.external,"game");
             }
-            if(destroyed || Thread.currentThread().isInterrupted())return;
-            if(DirectGame.linked(launch.game)||ContainerGame.linked(launch.game))launch.saveLock=GameDataLock.acquire(launch.game);
-            else {
-                if(!launch.game.equals(launch.storage))launch.patchLock=GameDataLock.acquire(launch.game);
-                launch.saveLock=GameDataLock.acquire(launch.storage);
+            if(preparationCancelled())return;
+            launch.lockData();
+            if (preparationCancelled()) return;
+            launch.prepareData();
+            if (preparationCancelled()) return;
+            synchronized (NativeProgramInspector.class) {
+                if (preparationCancelled()) return;
+                launch.verify(upstream, saved);
             }
-            if(destroyed || Thread.currentThread().isInterrupted())return;
-            // Preserve recovery/translation preparation ordering and existing writable-layer semantics.
-            if(ContainerGame.linked(launch.game)){
-                launch.data=ContainerGame.data(launch.game);
-                if(launch.data==null)launch.data=ContainerGame.data(launch.game,null);
-            }else launch.data=DirectGame.data(launch.game,launch.storage);
-            SaveRestore.recover(launch.data);
-            launch.settings=TranslationRuntime.prepare(launch.game,launch.storage);
-            if(destroyed || Thread.currentThread().isInterrupted())return;
-            synchronized(NativeProgramInspector.class){
-                if(destroyed || Thread.currentThread().isInterrupted())return;
-                try(ResourceLayers layers=ResourceLayers.of(launch.game,launch.storage)){
-                    launch.plan=LaunchPlan.verify(layers,launch.settings,upstream,new NativeProgramInspector(),saved);
-                }
-            }
-            if(!entryId.equals(GameSettings.activeGame(getFilesDir()).getName()))throw new IOException("当前游戏已变化，请返回游戏库重新启动");
-            launch.settings.encoding=launch.plan.encoding;
-            launch.settings.archiveLanguage=launch.plan.archiveLanguage;
-            launch.settings.profile=launch.plan.profile; // In-memory logging/session values only; never persist.
+            if (!entryId.equals(GameSettings.activeGame(getFilesDir()).getName()))
+                throw new IOException("当前游戏已变化，请返回游戏库重新启动");
             synchronized(preparationMonitor){
-                if(destroyed || Thread.currentThread().isInterrupted())return;
+                if(preparationCancelled())return;
                 pendingLaunch=launch;handedOff=true;
             }
             runOnUiThread(()->completeLaunch(launch,upstream));
@@ -209,15 +217,14 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             if(pendingLaunch!=launch)return;
             pendingLaunch=null;
             if(destroyed || isFinishing()){launch.close();return;}
-            saveLock=launch.saveLock;launch.saveLock=null;
-            patchLock=launch.patchLock;launch.patchLock=null;
+            activeLaunch=launch;
         }
         File game=launch.game,storage=launch.storage,data=launch.data,external=launch.external;
         settings=launch.settings;
         long sessionEpoch=CrashLogs.beginSession(this,game,storage,data,settings,upstream);
         nativeFontFamily(settings.fontFamily);
         ready = nativeCreate(getFilesDir().getAbsolutePath(), external == null ? "" : external.getAbsolutePath(), settings.scale,sessionEpoch,upstream,
-            launch.plan.profile,launch.plan.encoding,launch.plan.archiveLanguage,
+            launch.plan.profile,launch.plan.encoding,launch.plan.archiveLanguage,launch.plan.product,
             launch.plan.specifiedCaps,launch.plan.enabledCaps,launch.plan.displayMask);
         if(!ready) {
             CrashLogs.recordStartFailure(this,game,getString(R.string.engine_start_error));
@@ -259,14 +266,26 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             addVirtualKeys(root);
             addMouseCursor(root);
         }
-        interruption = new LinearLayout(this);
-        interruption.setOrientation(LinearLayout.VERTICAL); interruption.setGravity(Gravity.CENTER);
-        interruption.setBackgroundColor(0xcc000000); interruption.setClickable(true);
-        interruptionText = new TextView(this); interruptionText.setTextColor(0xffffffff); interruptionText.setTextSize(18); interruptionText.setGravity(Gravity.CENTER);
-        interruption.addView(interruptionText, new LinearLayout.LayoutParams(-2, -2));
-        Button resumeGame = new Button(this); resumeGame.setText(getString(R.string.resume_game));
-        resumeGame.setOnClickListener(v -> { if(audioFocus != null) audioFocus.retry(); });
-        interruption.addView(resumeGame, new LinearLayout.LayoutParams(-2, -2)); interruption.setVisibility(View.GONE);
+        interruption = Ui.column(this);
+        interruption.setGravity(Gravity.CENTER);
+        interruption.setBackgroundColor(0xc00b1815);
+        interruption.setClickable(true);
+        LinearLayout notice = Ui.column(this);
+        notice.setGravity(Gravity.CENTER);
+        notice.setBackground(Ui.shape(this,Ui.BG,28));
+        int pad = Ui.dp(this,24);
+        notice.setPadding(pad,pad,pad,pad);
+        interruptionText = Ui.text(this,"",17,Ui.INK,true);
+        interruptionText.setGravity(Gravity.CENTER);
+        notice.addView(interruptionText);
+        Ui.space(notice,18);
+        Button resumeGame = Ui.button(this,getString(R.string.resume_game),true,() -> {
+            if (audioFocus != null) audioFocus.retry();
+        });
+        Ui.leading(resumeGame,"play");
+        notice.addView(resumeGame,new LinearLayout.LayoutParams(-2,-2));
+        interruption.addView(notice,new LinearLayout.LayoutParams(-2,-2));
+        interruption.setVisibility(View.GONE);
         root.addView(interruption, new FrameLayout.LayoutParams(-1, -1));
         audioFocus = new GameAudioFocus(this, this::stateChanged);
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
@@ -323,8 +342,10 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         }
     }
     private void updateSkipButton(){
-        if(skipButton!=null){boolean on=keys!=null && keys.shortcutHeld();skipButton.setText(on?getString(R.string.stop_skip):getString(R.string.skip));skipButton.setSelected(on);
-            skipButton.setBackground(Ui.touch(this,on?0xe091452d:0xe0246f5d,12));}
+        if (skipButton == null) return;
+        boolean on = keys != null && keys.shortcutHeld();
+        skipButton.setText(on ? R.string.stop_skip : R.string.skip);
+        selectKey(skipButton,on);
     }
     private void stopFastForward(){if(keys!=null)keys.releaseShortcut();updateSkipButton();}
     private void toggleFastForward(){
@@ -387,8 +408,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         cancelInput();
         if(textInput!=null)textInput.pause();
         virtualMouseOn=!virtualMouseOn;
-        mouseButton.setSelected(virtualMouseOn);
-        mouseButton.setBackground(Ui.touch(this,virtualMouseOn?0xe091452d:0xe0246f5d,12));
+        selectKey(mouseButton,virtualMouseOn);
         updateMouseCursor();
         if(virtualMouseOn){
             virtualMouse.hover();
@@ -408,28 +428,49 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             case MotionEvent.ACTION_UP: virtualMouse.up(x,y); break;
         }
     }
+    private void selectKey(Button key, boolean selected) {
+        key.setSelected(selected);
+        key.setTextColor(selected ? Ui.DARK : 0xfff3faf7);
+        key.setBackground(Ui.touch(this,selected ? Ui.TINT : 0x00ffffff,24));
+    }
+
+    private Button addKey(LinearLayout row, int name, Runnable run) {
+        Button key = Ui.button(this,getString(name),false,run);
+        key.setTextSize(14);
+        key.setPadding(Ui.dp(this,14),0,Ui.dp(this,14),0);
+        key.setMaxLines(1);
+        selectKey(key,false);
+        row.addView(key,new LinearLayout.LayoutParams(-2,Ui.dp(this,48)));
+        return key;
+    }
+
     private void addVirtualKeys(FrameLayout root) {
-        LinearLayout container=Ui.column(this);
-        Button toggle=Ui.button(this,getString(R.string.shortcuts),false,()->{});toggle.setTextSize(12);toggle.setTextColor(0xfff5f5f0);
-        toggle.setBackground(Ui.touch(this,0xc0202d2a,14));
-        container.addView(toggle,new LinearLayout.LayoutParams(-2,Ui.dp(this,48)));
-        HorizontalScrollView scroll=new HorizontalScrollView(this);scroll.setVisibility(View.GONE);
-        LinearLayout row=Ui.row(this);scroll.addView(row,new FrameLayout.LayoutParams(-2,-2));
-        LinearLayout.LayoutParams scrollParams=new LinearLayout.LayoutParams(-2,-2);scrollParams.topMargin=Ui.dp(this,6);container.addView(scroll,scrollParams);
-        String[] names={getString(R.string.menu),getString(R.string.backlog),getString(R.string.quick_save),getString(R.string.quick_load)};int[] codes={settings.menuKey,settings.backlogKey,settings.saveKey,settings.loadKey};
-        for(int i=0;i<names.length;i++){
-            final int code=codes[i];Button button=Ui.button(this,names[i],false,()->shortcut(code));button.setTextSize(12);button.setTextColor(0xfff5f5f0);button.setBackground(Ui.touch(this,0xe0246f5d,12));
-            LinearLayout.LayoutParams keyParams=new LinearLayout.LayoutParams(-2,Ui.dp(this,48));keyParams.rightMargin=Ui.dp(this,6);row.addView(button,keyParams);
-        }
-        skipButton=Ui.button(this,getString(R.string.skip),false,this::toggleFastForward);skipButton.setTextSize(12);skipButton.setTextColor(0xfff5f5f0);
-        skipButton.setBackground(Ui.touch(this,0xe0246f5d,12));
-        LinearLayout.LayoutParams skipParams=new LinearLayout.LayoutParams(-2,Ui.dp(this,48));
-        skipParams.rightMargin=Ui.dp(this,6);row.addView(skipButton,skipParams);
-        mouseButton=Ui.button(this,getString(R.string.virtual_mouse),false,this::toggleVirtualMouse);
-        mouseButton.setTextSize(12);mouseButton.setTextColor(0xfff5f5f0);mouseButton.setBackground(Ui.touch(this,0xe0246f5d,12));
-        row.addView(mouseButton,new LinearLayout.LayoutParams(-2,Ui.dp(this,48)));
-        toggle.setOnClickListener(v->{boolean open=scroll.getVisibility()!=View.VISIBLE;if(!open)stopFastForward();scroll.setVisibility(open?View.VISIBLE:View.GONE);toggle.setText(open?getString(R.string.shortcuts_collapse):getString(R.string.shortcuts));});
-        FrameLayout.LayoutParams floating=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.LEFT);floating.setMargins(Ui.dp(this,12),Ui.dp(this,12),Ui.dp(this,12),0);root.addView(container,floating);
+        LinearLayout dock = Ui.row(this);
+        dock.setBackground(Ui.shape(this,0xe5192825,26));
+        HorizontalScrollView scroll = new HorizontalScrollView(this);
+        scroll.setHorizontalScrollBarEnabled(false);
+        scroll.setVisibility(View.GONE);
+        Button toggle = addKey(dock,R.string.shortcuts,() -> {});
+        LinearLayout row = Ui.row(this);
+        scroll.addView(row,new FrameLayout.LayoutParams(-2,-2));
+        dock.addView(scroll,new LinearLayout.LayoutParams(-2,-2));
+        addKey(row,R.string.menu,() -> shortcut(settings.menuKey));
+        addKey(row,R.string.backlog,() -> shortcut(settings.backlogKey));
+        addKey(row,R.string.quick_save,() -> shortcut(settings.saveKey));
+        addKey(row,R.string.quick_load,() -> shortcut(settings.loadKey));
+        skipButton = addKey(row,R.string.skip,this::toggleFastForward);
+        mouseButton = addKey(row,R.string.virtual_mouse,this::toggleVirtualMouse);
+        toggle.setOnClickListener(v -> {
+            boolean open = scroll.getVisibility() != View.VISIBLE;
+            if (!open) stopFastForward();
+            scroll.setVisibility(open ? View.VISIBLE : View.GONE);
+            toggle.setText(open ? R.string.shortcuts_collapse : R.string.shortcuts);
+            selectKey(toggle,open);
+        });
+        FrameLayout.LayoutParams floating = new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.START);
+        int margin = Ui.dp(this,12);
+        floating.setMargins(margin,margin,margin,0);
+        root.addView(dock,floating);
     }
     @Override public void onInputDeviceAdded(int deviceId) {}
     @Override public void onInputDeviceChanged(int deviceId) { if(keys!=null)keys.releaseDevice(deviceId); }
@@ -480,8 +521,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         resumed = false; if(audioFocus != null) audioFocus.close();
         surfaceReady=false;updateFrames();
         if(ready) { ready = false; nativeDestroy(); }
-        if(saveLock!=null){saveLock.close();saveLock=null;}
-        if(patchLock!=null){patchLock.close();patchLock=null;}
+        if(activeLaunch!=null)activeLaunch.close();
         if(messageDialog != null) messageDialog.dismiss();
         ui.removeCallbacksAndMessages(null);
         super.onDestroy();
@@ -534,6 +574,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             messageDialog = builder.create(); messageDialog.setCanceledOnTouchOutside(false);
             messageDialog.setOnDismissListener(d -> { InitialTextRepairDialog.dismissAll(this);messageDialog = null; immersive(); });
             messageDialog.show();
+            Ui.style(messageDialog);
             if((flags & 256) != 0 && kind != 0) messageDialog.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus();
         });
     }

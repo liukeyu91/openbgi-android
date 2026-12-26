@@ -341,4 +341,5 @@
     <string name="caps_standard">"标准模式表"</string>
     <string name="caps_probe">"按脚本检测（实验）"</string>
     <string name="caps_reset">"恢复档案默认值"</string>
+    <string name="verifying_launch">正在验证启动计划…</string>
 </resources>

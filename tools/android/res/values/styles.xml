@@ -2,11 +2,28 @@
 <resources>
     <style name="LauncherTheme" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">sans</item>
-        <item name="android:colorAccent">#193ACA</item>
+        <item name="android:alertDialogTheme">@style/OpenDialog</item>
+        <item name="android:colorAccent">#006B58</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
-        <item name="android:statusBarColor">#F8F9FB</item>
-        <item name="android:navigationBarColor">#FFFFFF</item>
-        <item name="android:windowBackground">#F8F9FB</item>
+        <item name="android:statusBarColor">#F6FAF8</item>
+        <item name="android:navigationBarColor">#F6FAF8</item>
+        <item name="android:windowBackground">#F6FAF8</item>
+    </style>
+    <style name="OpenDialog" parent="android:style/Theme.Material.Light.Dialog.Alert">
+        <item name="android:colorAccent">#006B58</item>
+        <item name="android:textColorPrimary">#17201E</item>
+        <item name="android:textColorSecondary">#495C56</item>
+        <item name="android:windowBackground">@drawable/dialog_surface</item>
+        <item name="android:buttonBarButtonStyle">@style/DialogAction</item>
+    </style>
+    <style name="DialogAction" parent="android:style/Widget.Material.Light.Button.Borderless.Colored">
+        <item name="android:textAllCaps">false</item>
+        <item name="android:letterSpacing">0</item>
+    </style>
+    <style name="EngineTheme" parent="android:style/Theme.Material.Light.NoActionBar.Fullscreen">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:colorAccent">#006B58</item>
+        <item name="android:alertDialogTheme">@style/OpenDialog</item>
     </style>
 </resources>

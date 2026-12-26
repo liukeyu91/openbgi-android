@@ -7,7 +7,7 @@ import java.nio.file.*;
 import java.util.*;
 
 final class GameSettings {
-    static final int ENCODING_DETECTOR_VERSION = 1;
+    static final int ENCODING_DETECTOR_VERSION = 2;
     private static final String[] ENCODINGS = {"sjis","gbk","utf8","big5"};
     String encoding = "sjis", profile = "auto";
     // Same order as bgireplay. 0 inherits, 1 disables, 2 enables, 3 probes display modes.
@@ -69,7 +69,8 @@ final class GameSettings {
             encodingDetection.isEmpty() || encodingDetection.equals("error"));
     }
     boolean encodingReady() {
-        return !automaticEncoding || (!needsEncodingDetection() && encodingDetection.equals("detected"));
+        return member(encoding, ENCODINGS) && (!automaticEncoding ||
+            (!needsEncodingDetection() && encodingDetection.equals("detected")));
     }
     void chooseEncoding(String choice) {
         if(choice.equals("auto")) {
@@ -115,9 +116,12 @@ final class GameSettings {
         for(int i=0;i<value.length();i++)if(Character.isISOControl(value.charAt(i)))return false;
         return true;
     }
+    static boolean validEntryId(String id) {
+        return id != null && id.matches("[a-z0-9-]{1,79}");
+    }
     static File activeGame(File files) throws IOException {
         String id = new String(Files.readAllBytes(new File(files,"active-game.txt").toPath()),StandardCharsets.UTF_8).trim();
-        if(!id.matches("[a-z0-9-]{1,79}")) throw new IOException("无效的游戏目录");
+        if(!validEntryId(id)) throw new IOException("无效的游戏目录");
         return new File(new File(files,"games"),id);
     }
 }

@@ -38,9 +38,9 @@ public final class CompatibilityCacheTest {
             Properties saved=new Properties();try(InputStream in=Files.newInputStream(config.resolve(".openbgi/compatibility.properties"))){saved.load(in);}
             check(saved.getProperty("evidence.retained").equals("1") && saved.getProperty("evidence.0.sha256").length()==64 && saved.getProperty("selectionSource").equals("manual"));
             Path table=config.resolve("games.json");Files.write(table,new byte[]{'a'});time=Files.getLastModifiedTime(table);
-            String stamp;try(ResourceLayers layers=ResourceLayers.of(config.toFile(),config.toFile())){stamp=CompatibilityCache.inventory(layers);}
+            String stamp;try(ResourceLayers layers=ResourceLayers.of(config.toFile(),config.toFile())){stamp=ResourceInventory.programDigest(layers);}
             Files.write(table,new byte[]{'b'});Files.setLastModifiedTime(table,time);
-            try(ResourceLayers layers=ResourceLayers.of(config.toFile(),config.toFile())){check(!stamp.equals(CompatibilityCache.inventory(layers)));}
+            try(ResourceLayers layers=ResourceLayers.of(config.toFile(),config.toFile())){check(!stamp.equals(ResourceInventory.programDigest(layers)));}
             Files.delete(table);
             result.cacheIdentity.complete=false;
             ProgramCompatibility.save(config.toFile(),config.toFile(),"1.659","test",result,"report");

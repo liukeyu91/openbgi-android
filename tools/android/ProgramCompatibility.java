@@ -4,8 +4,6 @@ import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 
 /** Inventories imported VM programs, never executes them or extracts archive members. */
 final class ProgramCompatibility {
@@ -13,6 +11,9 @@ final class ProgramCompatibility {
     interface Analyzer {
         String select(String gamesJson,String profile,byte[] boot);
         int[] analyze(byte[] program);
+        default String bootProduct(byte[] boot) { return ""; }
+        default String manualProduct(String table,byte[] boot) { return ""; }
+        default int slotFit(byte[] program) { return 0; }
     }
     interface Progress { void update(int done,int total); }
     private static final class Entry {
@@ -53,12 +54,7 @@ final class ProgramCompatibility {
     }
     private static final class Sample {
         final Entry entry;final byte[] bytes;final String sha256;
-        Sample(Entry entry,byte[] bytes){this.entry=entry;this.bytes=bytes;sha256=digest(bytes);}
-    }
-    private static String digest(byte[] bytes){
-        try{byte[] hash=MessageDigest.getInstance("SHA-256").digest(bytes);StringBuilder text=new StringBuilder(64);
-            for(byte b:hash)text.append(String.format(Locale.ROOT,"%02x",b&255));return text.toString();
-        }catch(NoSuchAlgorithmException impossible){throw new AssertionError(impossible);}
+        Sample(Entry entry,byte[] bytes){this.entry=entry;this.bytes=bytes;sha256=ResourceInventory.sha256(bytes);}
     }
     private static String boundedSource(String source){
         return source.length()<=480?source:source.substring(0,128)+"…"+source.substring(source.length()-350);
@@ -223,8 +219,9 @@ final class ProgramCompatibility {
         Report(int[] raw,int count,int reads,int total,int retained,int start){
             this.raw=raw;this.count=count;codeReads=reads;evidenceTotal=total;evidenceCount=retained;evidenceStart=start;
         }
-        boolean decodes(){
-            if(raw[0]!=1 || raw[1]<=0 || raw[2]!=0 || raw[3]!=count)return false;
+        boolean decodes(){ return decodes(0); }
+        boolean decodes(int headerProblems){
+            if(raw[0]!=1 || raw[1]<=0 || raw[2]!=headerProblems || raw[3]!=count)return false;
             for(int i=0;i<count;i++)if(raw[7+3*i]==2)return false;
             return true;
         }
@@ -351,6 +348,17 @@ final class ProgramCompatibility {
     }
     private static void suggest(Result r,List<Entry> entries,Entry startup,byte[] boot,String table,Analyzer analyzer,String[] candidateOrder)throws IOException{
         List<Sample> samples=samples(r,entries,startup,boot);
+        // A translated script can keep its original declared length. Only
+        // discount that one header diagnostic for a verified boot comparison.
+        boolean identified = !analyzer.bootProduct(boot).isEmpty();
+        int[] headerProblems = new int[samples.size()];
+        if (identified) for(int i=0;i<samples.size();i++){
+            byte[] bytes=samples.get(i).bytes;
+            long missingTail=ArchiveTextSamples.u32(bytes,4)-(bytes.length-16);
+            if(missingTail>0 && missingTail<=65536 && ArchiveTextSamples.u32(bytes,8)==0 &&
+                ArchiveTextSamples.u32(bytes,12)==0) headerProblems[i]=1;
+        }
+        BitSet tooSmall=new BitSet(), enough=new BitSet();
         BitSet[] matches=new BitSet[samples.size()];for(int i=0;i<matches.length;i++)matches[i]=new BitSet();
         BitSet available=new BitSet(),modeMismatch=new BitSet(),codeReads=new BitSet();
         int[] missing=new int[EngineProfiles.NAMES.length];
@@ -363,7 +371,13 @@ final class ProgramCompatibility {
             available.set(index);
             for(int i=0;i<samples.size();i++){
                 Report report=analyze(r,analyzer,samples.get(i),name,"suggest");
-                if(report==null || !report.decodes())continue;
+                if(report==null || !report.decodes(headerProblems[i]))continue;
+                Sample sample=samples.get(i);
+                if(identified && sample.entry.name.equalsIgnoreCase("environ._bp")){
+                    int fit=analyzer.slotFit(sample.bytes);
+                    if(fit<0)tooSmall.set(index);
+                    if(fit>0)enough.set(index);
+                }
                 matches[i].set(index);structure[index]++;
                 for(int j=0;j<report.count;j++){
                     int kind=report.raw[7+3*j];
@@ -382,6 +396,17 @@ final class ProgramCompatibility {
         int minimum=Integer.MAX_VALUE;
         for(int i=best.nextSetBit(0);i>=0;i=best.nextSetBit(i+1))minimum=Math.min(minimum,missing[i]);
         for(int i=best.nextSetBit(0);i>=0;i=best.nextSetBit(i+1))if(missing[i]>minimum)best.clear(i);
+        // A009 can exclude a 64-slot profile. Prefer its compatible 128-slot
+        // variant to changing pointer layout if both decode the same scripts.
+        enough.andNot(tooSmall);
+        if(best.intersects(tooSmall) && best.intersects(enough)){
+            List<String> names=Arrays.asList(EngineProfiles.NAMES);
+            int base=names.indexOf("1.659"), extended=names.indexOf("1.659.8");
+            boolean sameGeneration=base>=0 && extended>=0 && best.get(base) && best.get(extended)
+                && tooSmall.get(base) && enough.get(extended);
+            best.and(enough);
+            if(sameGeneration) { best.clear(); best.set(extended); }
+        }
         if(!best.equals(possible)){
             for(int i=best.nextSetBit(0);i>=0;i=best.nextSetBit(i+1))r.preferred.add(EngineProfiles.NAMES[i]);
             r.candidates.addAll(r.preferred);
@@ -393,9 +418,14 @@ final class ProgramCompatibility {
             possible.isEmpty()?ProbeOutcome.CONFLICT:noEvidence?ProbeOutcome.NO_EVIDENCE:
             r.candidates.size()==1?ProbeOutcome.UNIQUE:ProbeOutcome.TIED;
         if(available.isEmpty())r.outcome=ProbeOutcome.NO_EVIDENCE;
-        // A tie identifies a usable base, not an exact version. Built-in order breaks equal scores.
-        if(r.outcome==ProbeOutcome.TIED && r.samples==samples.size() && r.protocolErrors==0 && r.readFailures==0)
-            r.selectionSource="compatible-base";
+        // A damaged optional module may be unreadable in every profile. A
+        // decoded IPL plus an independent slot requirement can still select
+        // a base; keep the incomplete module visible in the full report.
+        int first=best.nextSetBit(0);
+        boolean startupFit=best.cardinality()==1 && matches[0].get(first) && enough.get(first)
+            && possible.intersects(tooSmall) && missing[first]==0 && !modeMismatch.get(first);
+        if(r.outcome==ProbeOutcome.TIED && (r.samples==samples.size() || startupFit)
+            && r.protocolErrors==0 && r.readFailures==0) r.selectionSource="compatible-base";
         for(int i=available.nextSetBit(0);i>=0;i=available.nextSetBit(i+1))
             r.candidateReasons.add(new CandidateReason(EngineProfiles.NAMES[i],structure[i],mismatch[i],reads[i],
                 r.preferred.contains(EngineProfiles.NAMES[i]),r.candidates.contains(EngineProfiles.NAMES[i])));
@@ -490,9 +520,9 @@ final class ProgramCompatibility {
             sourceStamp="|"+stamp.path+"|"+stamp.modified+"|"+stamp.bytes+"|"+stamp.fileKey;
         }
         GameSettings settings=GameSettings.load(game);
-        return "probe5-compatible-base|openbgi-android/static|"+version+"|"+preference+"|"+file.getCanonicalPath()+"|"+file.lastModified()+"|"+file.length()+
+        return "probe6-boot-slots|openbgi-android/static|"+version+"|"+preference+"|"+file.getCanonicalPath()+"|"+file.lastModified()+"|"+file.length()+
             "|"+layers.base.getCanonicalPath()+"|"+settings.encoding+"|"+settings.archiveLanguage+
-            "|"+settings.translationProfile+"|"+settings.profile+"|"+CompatibilityCache.inventory(layers)+"|"+CompatibilityCache.config(file)+
+            "|"+settings.translationProfile+"|"+settings.profile+"|"+ResourceInventory.programDigest(layers)+"|"+ResourceInventory.configDigest(file)+
             (language==null?"":"|"+language.id)+(patch==null?"":"|"+patch.getName())+
             (data==null?"":"|"+new File(data,".openbgi/translation.properties").lastModified())+sourceStamp;
     }
@@ -576,7 +606,7 @@ final class ProgramCompatibility {
             if(config.length()>256*1024)throw new IOException("Snapshot config limit");
             byte[] data=Files.readAllBytes(config.toPath());
             if(data.length>256*1024)throw new IOException("Snapshot config limit");
-            configSha256=digest(data);
+            configSha256=ResourceInventory.sha256(data);
         }
         // createDirectory also rejects a concurrently created directory or a dangling symlink.
         Files.createDirectory(target);
@@ -603,7 +633,7 @@ final class ProgramCompatibility {
             programs.append("    {\"path\":").append(snapshotJson(path))
                 .append(",\"logicalName\":").append(snapshotJson(snapshotSource(entry.name)))
                 .append(",\"source\":").append(snapshotJson(snapshotSource(entry.source)))
-                .append(",\"sha256\":").append(snapshotJson(digest(decoded)))
+                .append(",\"sha256\":").append(snapshotJson(ResourceInventory.sha256(decoded)))
                 .append(",\"bytes\":").append(decoded.length).append('}');
             retained++;remaining-=Math.max((int)entry.size,decoded.length);
         }

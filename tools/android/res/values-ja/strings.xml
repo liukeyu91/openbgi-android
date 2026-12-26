@@ -313,4 +313,5 @@
     <string name="caps_standard">"標準テーブル"</string>
     <string name="caps_probe">"スクリプトから検出（試験版）"</string>
     <string name="caps_reset">"プロファイルの既定値に戻す"</string>
+    <string name="verifying_launch">起動設定を確認しています…</string>
 </resources>

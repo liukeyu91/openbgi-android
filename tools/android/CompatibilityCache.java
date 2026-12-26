@@ -2,7 +2,6 @@
 package org.openbgi.port;
 import java.io.*;
 import java.nio.file.*;
-import java.security.*;
 import java.util.*;
 
 /** Bounded identities of bytes already acquired by a scan; no game-library sweep. */
@@ -14,49 +13,12 @@ final class CompatibilityCache {
     }
     final SortedMap<String,Slice> slices=new TreeMap<>();
     long bytes; boolean complete=true;
-    private static String hash(byte[] data){
-        try{
-            byte[] digest=MessageDigest.getInstance("SHA-256").digest(data);
-            StringBuilder text=new StringBuilder();for(byte b:digest)text.append(String.format(Locale.ROOT,"%02x",b&255));return text.toString();
-        }catch(NoSuchAlgorithmException impossible){throw new AssertionError(impossible);}
-    }
-    static String config(File file)throws IOException{
-        if(!file.isFile())return "absent";
-        if(file.length()>256*1024)throw new IOException("Cache config limit");
-        return hash(Files.readAllBytes(file.toPath()));
-    }
-    static String inventory(ResourceLayers layers)throws IOException{
-        StringBuilder text=new StringBuilder();int[] count={0};
-        for(File dir:layers.directories())metadata(dir,0,count,text);
-        return hash(text.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
-    }
-    private static void metadata(File dir,int depth,int[] count,StringBuilder text)throws IOException{
-        if(depth>16 || ++count[0]>20000)throw new IOException("Cache inventory limit");
-        if(Thread.currentThread().isInterrupted())throw new InterruptedIOException("Cancelled");
-        File[] files=dir.listFiles();if(files==null)throw new IOException("Unreadable cache layer");
-        Arrays.sort(files,Comparator.comparing(File::getName));
-        for(File file:files){
-            if(Files.isSymbolicLink(file.toPath()))continue;
-            String name=file.getName().toLowerCase(Locale.ROOT);
-            if(file.isDirectory()){
-                if(!name.startsWith(".") && !name.equals("userdata") && !name.equals("backup"))metadata(file,depth+1,count,text);
-            }else if(name.endsWith("._bp") || name.endsWith(".arc") || name.equals("games.json") || name.equals("translation.properties")){
-                if(++count[0]>20000)throw new IOException("Cache inventory limit");
-                text.append(file.getCanonicalPath()).append('|').append(file.length()).append('|').append(file.lastModified());
-                if(name.equals("games.json") || name.equals("translation.properties")){
-                    if(file.length()>256*1024)throw new IOException("Cache config limit");
-                    text.append('|').append(hash(Files.readAllBytes(file.toPath())));
-                }
-                text.append('\n');
-            }
-        }
-    }
     void acquired(File file,long offset,byte[] raw)throws IOException{
         if(file==null)return; // Linked containers are bound separately by SourceStamp.
         String path=file.getCanonicalPath(), key=path+"|"+offset+"|"+raw.length;
         if(slices.containsKey(key))return;
         if(slices.size()>=MAX_SLICES || raw.length>MAX_BYTES-bytes){complete=false;return;}
-        slices.put(key,new Slice(path,offset,raw.length,hash(raw)));bytes+=raw.length;
+        slices.put(key,new Slice(path,offset,raw.length,ResourceInventory.sha256(raw)));bytes+=raw.length;
     }
     void store(Properties p){
         p.setProperty("identity.complete",Boolean.toString(complete));
@@ -82,7 +44,7 @@ final class CompatibilityCache {
                 if(!file.isFile() || Files.isSymbolicLink(file.toPath()) || off>file.length() || size>file.length()-off)return false;
                 byte[] data=new byte[(int)size];
                 try(RandomAccessFile in=new RandomAccessFile(file,"r")){in.seek(off);in.readFully(data);}
-                if(!hash(data).equals(p.getProperty(key+"sha256")))return false;
+                if(!ResourceInventory.sha256(data).equals(p.getProperty(key+"sha256")))return false;
             }
             return true;
         }catch(NumberFormatException bad){return false;}

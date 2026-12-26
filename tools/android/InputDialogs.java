@@ -48,7 +48,7 @@ final class InputDialogs {
         final AlertDialog[] parentDialog=new AlertDialog[1];
         String[] profileNames = {activity.getString(R.string.surname), activity.getString(R.string.given_name), activity.getString(R.string.nickname), activity.getString(R.string.first_person)};
         LinearLayout fields = new LinearLayout(activity); fields.setOrientation(LinearLayout.VERTICAL);
-        int padding = (int)(16 * activity.getResources().getDisplayMetrics().density);
+        int padding = Ui.dp(activity,20);
         fields.setPadding(padding, 0, padding, 0);
         ScrollView scroll = new ScrollView(activity); scroll.addView(fields);
         LinearLayout row = new LinearLayout(activity); row.setOrientation(compact ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
@@ -61,11 +61,16 @@ final class InputDialogs {
             LinearLayout cell = new LinearLayout(activity); cell.setOrientation(LinearLayout.VERTICAL);
             row.addView(cell, new LinearLayout.LayoutParams(compact ? 0 : -1, -2, compact ? 1 : 0));
             String label = profile ? profileNames[i] : new String(labels[i], charset);
-            if(!label.isEmpty()) { TextView heading = new TextView(activity); heading.setText(label); cell.addView(heading); }
-            EditText edit = new EditText(activity); edits[i] = edit; edit.setSingleLine(true);
+            cell.setPadding(Ui.dp(activity,4),Ui.dp(activity,4),Ui.dp(activity,4),Ui.dp(activity,8));
+            if (!label.isEmpty()) {
+                cell.addView(Ui.text(activity,label,14,Ui.MUTED,true));
+                Ui.space(cell,4);
+            }
+            EditText edit = new EditText(activity);
+            edits[i] = edit;
+            edit.setSingleLine(true);
             edit.setSelectAllOnFocus(true);
-            edit.setPadding(0, 0, 0, 0); edit.setTextSize(16);
-            edit.setMinHeight(0); edit.setMinimumHeight((int)(32 * activity.getResources().getDisplayMetrics().density));
+            Ui.field(edit);
             edit.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
             if(digits[i] != 0) edit.setRawInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_SIGNED);
             edit.setImeOptions(EditorInfo.IME_FLAG_NO_EXTRACT_UI | (i + 1 == initial.length ? EditorInfo.IME_ACTION_DONE : EditorInfo.IME_ACTION_NEXT));
@@ -106,10 +111,10 @@ final class InputDialogs {
                 }
             });
         }
-        TextView caption = new TextView(activity);
-        caption.setText(profile ? activity.getString(R.string.player_profile) : new String(title, charset));
-        caption.setTextSize(14); caption.setPadding(padding, 0, padding, 0);
-        caption.setMinHeight((int)(24 * activity.getResources().getDisplayMetrics().density));
+        TextView caption = Ui.text(activity,profile ? activity.getString(R.string.player_profile) :
+            new String(title,charset),20,Ui.INK,true);
+        caption.setPadding(padding,Ui.dp(activity,14),padding,Ui.dp(activity,8));
+        caption.setAccessibilityHeading(true);
         AlertDialog.Builder builder = new AlertDialog.Builder(activity).setCustomTitle(caption)
             .setView(scroll).setPositiveButton(activity.getString(R.string.ok), null);
         if(!profile) builder.setNegativeButton(activity.getString(R.string.cancel), (d, w) -> result.done(null, 0, 0));
@@ -117,6 +122,7 @@ final class InputDialogs {
         parentDialog[0]=dialog;
         dialog.setOnCancelListener(d -> result.done(null, 0, 0));
         dialog.show();
+        Ui.style(dialog);
         // Landscape IMEs leave little vertical space. Give the scrollable form
         // the full available window so the focused row is not clipped.
         dialog.getWindow().setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);

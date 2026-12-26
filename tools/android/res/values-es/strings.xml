@@ -313,4 +313,5 @@
     <string name="caps_standard">"Tabla estándar"</string>
     <string name="caps_probe">"Detectar por script (experimental)"</string>
     <string name="caps_reset">"Restablecer valores del perfil"</string>
+    <string name="verifying_launch">Comprobando el inicio…</string>
 </resources>

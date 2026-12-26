@@ -92,8 +92,9 @@ const char* AndroidHostGameOptions(const AndroidGameSettings_t* settings, char* 
         while((supported=OpenBGI_ProfileName(i++)) && strcmp(supported,profile)) {}
         if(!supported) return "The selected engine profile is unavailable in this core.";
     }
-    int length=snprintf(args,size,"%s%s%s%s. \"Do not use mutex.\"",
-        *profile ? "--engine=" : "",profile,*profile ? " " : "",encoding);
+    int length=snprintf(args,size,"%s%s%s%s%s%s%s. \"Do not use mutex.\"",
+        *profile ? "--engine=" : "",profile,*profile ? " " : "",encoding,
+        *settings->product ? "--productname=" : "",settings->product,*settings->product ? " " : "");
     if(length<0 || (size_t)length>=size) return "Could not prepare the engine arguments.";
     if(!OsPosix_SetArchiveLanguage(settings->archiveLanguage))
         return "The selected archive language is unavailable.";

@@ -313,4 +313,5 @@
     <string name="caps_standard">"Standardtabelle"</string>
     <string name="caps_probe">"Aus Skripten erkennen (experimentell)"</string>
     <string name="caps_reset">"Profilvorgaben wiederherstellen"</string>
+    <string name="verifying_launch">Startplan wird geprüft…</string>
 </resources>

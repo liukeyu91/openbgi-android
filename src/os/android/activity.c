@@ -121,7 +121,7 @@ static void* RunEngine(void* context)
             OsAndroid_ConfigureUploads();
             if(host->run) code=host->run(host);
             else {
-                char options[128];
+                char options[224];
                 OsAndroid_Log("Engine: OpenBGI Android");
                 if(OsAndroid_EngineOptions(options, sizeof options)) {
                     code=Engine_Main(options);
@@ -203,7 +203,7 @@ static int CopyPlanString(JNIEnv* env,jstring value,char* out,size_t size)
 
 JNIEXPORT jboolean JNICALL Java_org_openbgi_port_GameActivity_nativeCreate(
     JNIEnv* env, jobject activity, jstring internalPath, jstring externalPath, jint scaleMode, jlong sessionEpoch, jboolean upstream,
-    jstring plannedProfile, jstring plannedEncoding, jstring plannedLanguage,
+    jstring plannedProfile, jstring plannedEncoding, jstring plannedLanguage, jstring plannedProduct,
     jint specifiedCaps, jint enabledCaps, jint displayMask)
 {
     AndroidHost_t* host;
@@ -211,12 +211,14 @@ JNIEXPORT jboolean JNICALL Java_org_openbgi_port_GameActivity_nativeCreate(
     const char* internal;
     const char* external;
     jclass cls;
-    char profile[32], encoding[16], language[3];
+    char profile[32], encoding[16], language[3], product[64];
     if(gHost || !internalPath || !externalPath ||
         (upstream && (specifiedCaps || enabledCaps || displayMask)) ||
         !CopyPlanString(env,plannedProfile,profile,sizeof profile) ||
         !CopyPlanString(env,plannedEncoding,encoding,sizeof encoding) ||
         !CopyPlanString(env,plannedLanguage,language,sizeof language) ||
+        !CopyPlanString(env,plannedProduct,product,sizeof product) ||
+        strspn(product,"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-")!=strlen(product) ||
         !OsAndroid_ValidateLaunchPlan(profile,encoding,language,upstream!=JNI_FALSE)) return JNI_FALSE;
     gSessionEpoch=(long long)sessionEpoch;
     internal = (*env)->GetStringUTFChars(env, internalPath, NULL);
@@ -247,6 +249,7 @@ JNIEXPORT jboolean JNICALL Java_org_openbgi_port_GameActivity_nativeCreate(
     strcpy(host->plannedProfile,profile);
     strcpy(host->plannedEncoding,encoding);
     strcpy(host->plannedLanguage,language);
+    strcpy(host->plannedProduct,product);
     host->specifiedCaps=specifiedCaps;
     host->enabledCaps=enabledCaps;
     host->displayMask=displayMask;

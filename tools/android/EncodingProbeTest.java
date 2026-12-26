@@ -75,6 +75,14 @@ public final class EncodingProbeTest {
             Path arc=dir.resolve("Archive/MixedCase.arc");byte[] bytes=archive(new String[]{"a_prologue01"},new byte[][]{compressed},true);Files.write(arc,bytes);
             ArchiveTextSamples.Result r=ArchiveTextSamples.scan(dir.toFile());check(r.scenes==1 && r.samples.size()==4);check("gbk".equals(EncodingDetector.analyze(r.samples).recommended));
             check(r.samples.get(0).source.contains("MixedCase.arc"));check(Arrays.equals(bytes,Files.readAllBytes(arc)));
+            String[] sounds=new String[160];byte[][] noise=new byte[sounds.length][];
+            for(int i=0;i<sounds.length;i++){sounds[i]="00sound"+i;noise[i]=new byte[32];}
+            Path sound=dir.resolve("Archive/Sound.arc");
+            Files.write(sound,archive(sounds,noise,true));
+            Path sceneFile=dir.resolve("route_01");
+            Files.write(sceneFile,scene(zh,"GBK"));
+            check(ArchiveTextSamples.scan(dir.toFile()).samples.get(0).source.equals("route_01"));
+            Files.delete(sceneFile);Files.delete(sound);
             Files.write(dir.resolve("a_prologue01"),scene(jp,"windows-31j"));r=ArchiveTextSamples.scan(dir.toFile());
             check(r.scenes==1 && "sjis".equals(EncodingDetector.analyze(r.samples).recommended));check(r.samples.get(0).source.equals("a_prologue01"));
             Files.delete(dir.resolve("a_prologue01"));Files.write(arc,archive(new String[]{"a_prologue01"},new byte[][]{compressed},false));check(ArchiveTextSamples.scan(dir.toFile()).samples.size()==4);

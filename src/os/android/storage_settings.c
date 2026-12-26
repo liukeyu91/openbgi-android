@@ -31,6 +31,7 @@ void OsAndroid_ReadGameSettings(AndroidGameSettings_t* settings)
         memcpy(settings->profile,gAndroidHost->plannedProfile,sizeof settings->profile);
         memcpy(settings->encoding,gAndroidHost->plannedEncoding,sizeof settings->encoding);
         memcpy(settings->archiveLanguage,gAndroidHost->plannedLanguage,sizeof settings->archiveLanguage);
+        memcpy(settings->product,gAndroidHost->plannedProduct,sizeof settings->product);
         settings->scale=gAndroidHost->scaleMode;
         return;
     }

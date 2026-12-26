@@ -5,6 +5,7 @@
 
 | Version | Changes |
 | --- | --- |
+| 1.0.6-android | Rebuild the Android UI with native controls and move the guide to About. Improve automatic detection of product IDs, engine profiles and translation encodings, including Making Lovers FD Vol.02. |
 | 1.0.5-android | Improve dual-core engine detection and legacy BGI compatibility. Add offline SE-capacity evidence and opcode-contract auditing; fix translation import identity, shortened IPL detection, verified patch-profile selection and graphics-manager lifetime handling. |
 | 1.0.4-android | Redesign the library and fix stray focus outlines. Improve resource loading, frame pacing, translation startup, and compatibility reports. Fix ripple map allocation in both cores, with CP932 support in each. |
 | 1.0.3-android | Ships the OpenBGI 1.1 core alongside OpenBGI Android, both with CP932. Adds a virtual mouse, reduces image and audio loading stalls, and improves MakingHD and Lovepical Poppy compatibility. |

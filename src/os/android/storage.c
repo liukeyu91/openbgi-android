@@ -22,9 +22,10 @@ int OsAndroid_EngineOptions(char* out,size_t size)
      * profiles before Engine_DetectVersion strictly selects the requested one. */
     if(!OsAndroid_ValidateLaunchPlan(profile,settings.encoding,settings.archiveLanguage,1)) return 0;
     int explicitProfile=strcmp(profile,"auto")!=0;
-    int length=snprintf(out,size,"--text-encoding=%s%s%s%s%s",settings.encoding,
+    int length=snprintf(out,size,"--text-encoding=%s%s%s%s%s%s%s",settings.encoding,
         explicitProfile?" --engine=":"",explicitProfile?profile:"",
-        *settings.archiveLanguage?" --archive-language=":"",settings.archiveLanguage);
+        *settings.archiveLanguage?" --archive-language=":"",settings.archiveLanguage,
+        *settings.product?" --productname=":"",settings.product);
     if(length<0 || (size_t)length>=size) {
         out[0]=0;
         return 0;

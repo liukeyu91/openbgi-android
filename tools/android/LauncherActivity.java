@@ -18,12 +18,8 @@ import java.lang.ref.WeakReference;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
-import org.json.JSONArray;
-import org.json.JSONException;
-import org.json.JSONObject;
 public final class LauncherActivity extends Activity {
     private LibraryScreen screen;
-    private final Map<String,File> libraryEntries=new HashMap<>();
     private TextView status;
     private File coverTarget;
     private String saveExportGame="",saveImportGame="",patchGame="";
@@ -77,10 +73,7 @@ public final class LauncherActivity extends Activity {
                     try{
                         GameSettings settings=GameSettings.load(dir);
                         String key=compatibilityKey(context,dir,settings.profile,build);
-                        File resources=dir;
-                        if(dir.getName().equals("external")){
-                            File external=context.getExternalFilesDir(null);if(external!=null)resources=new File(external,"game");
-                        }else resources=DirectGame.resources(dir);
+                        File resources = resourceDirectory(context, dir);
                         String text=AppMessages.cachedCompatibility(context,dir,resources,settings.profile,build);
                         // Do not publish a label if its inputs changed during validation.
                         if(key.equals(compatibilityKey(context,dir,GameSettings.load(dir).profile,build)))
@@ -107,22 +100,30 @@ public final class LauncherActivity extends Activity {
         if(dir.getName().equals("external"))key.append('|').append(context.getExternalFilesDir(null));
         return key.toString();
     }
-    private String search="",page="library",importStatus="";
-    private boolean byName;
+    private String importStatus="";
     private boolean importing;
     private File games;
     private static final String FALLBACK="{\"games\":[{\"match\":\"FriendToLoverHD\",\"profile\":\"1.616\",\"product\":\"FriendToLoverHD\"}]}";
     @Override protected void attachBaseContext(Context base){super.attachBaseContext(AppLanguage.wrap(base));}
     @Override public void onCreate(Bundle state) {
         super.onCreate(state); games=new File(getFilesDir(),"games"); games.mkdirs();
-        getWindow().setStatusBarColor(Ui.BG);getWindow().setNavigationBarColor(Ui.PAPER);
+        getWindow().setStatusBarColor(Ui.BG);getWindow().setNavigationBarColor(Ui.BG);
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
-        if(state!=null){page=state.getString("page","library");search=state.getString("search","");byName=state.getBoolean("byName",false);storageAction=state.getString("storageAction","");
-            String cover=state.getString("cover","");if(cover.matches("[a-z0-9-]{1,79}"))coverTarget=new File(games,cover);
-            String exporting=state.getString("saveExportGame","");if(exporting.matches("[a-z0-9-]{1,79}"))saveExportGame=exporting;
-            String restoring=state.getString("saveImportGame","");if(restoring.matches("[a-z0-9-]{1,79}"))saveImportGame=restoring;
+        if(state!=null){storageAction=state.getString("storageAction","");
+            String cover=state.getString("cover","");if(GameSettings.validEntryId(cover))coverTarget=new File(games,cover);
+            String exporting=state.getString("saveExportGame","");if(GameSettings.validEntryId(exporting))saveExportGame=exporting;
+            String restoring=state.getString("saveImportGame","");if(GameSettings.validEntryId(restoring))saveImportGame=restoring;
             patchGame=state.getString("patchGame","");
             pendingCompatibilityExport=compatibilityExportFile(state.getString("compatibilityExport",""));}
+        LinearLayout root = Ui.column(this);
+        status = Ui.text(this,"",14,Ui.DARK,true);
+        status.setPadding(dp(20),dp(12),dp(20),dp(12));
+        status.setBackgroundColor(Ui.TINT);
+        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        root.addView(status);
+        screen = new LibraryScreen(this,state);
+        root.addView(screen,new LinearLayout.LayoutParams(-1,0,1));
+        setContentView(root);
         try { migrate(); } catch(IOException error) { toast(getString(R.string.migration_failed)+error.getMessage()); }
         showLibrary();
     }
@@ -171,14 +172,17 @@ public final class LauncherActivity extends Activity {
                 .setPositiveButton(getString(R.string.export_logs),(dialog,which)->exportLogs()).setNegativeButton(getString(R.string.later),null).show();
         }
     }
-    @Override protected void onSaveInstanceState(Bundle state){super.onSaveInstanceState(state);state.putString("page",page);state.putString("search",search);state.putBoolean("byName",byName);state.putString("saveExportGame",saveExportGame);state.putString("saveImportGame",saveImportGame);state.putString("storageAction",storageAction);state.putString("patchGame",patchGame);if(pendingCompatibilityExport!=null){state.putString("compatibilityExport",pendingCompatibilityExport.getName());compatibilityExportStateSaved=true;}if(coverTarget!=null)state.putString("cover",coverTarget.getName());}
-    private void addGame(){
-        if(importing){toast(getString(R.string.operation_busy));return;}
-        if(!GameStorage.directAvailable(this)){copyGame();return;}
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(getString(R.string.add_game))
-            .setItems(new String[]{getString(R.string.add_direct),getString(R.string.add_image),getString(R.string.add_zip),getString(R.string.add_copy)},(d,which)->{
-                if(which==0)directAccess("add");else if(which==1)directAccess("add-image");else if(which==2)directAccess("add-zip");else copyGame();
-            }).setNegativeButton(getString(R.string.cancel),null).create();dialog.show();Ui.style(dialog);
+    @Override protected void onSaveInstanceState(Bundle state){super.onSaveInstanceState(state);screen.save(state);state.putString("saveExportGame",saveExportGame);state.putString("saveImportGame",saveImportGame);state.putString("storageAction",storageAction);state.putString("patchGame",patchGame);if(pendingCompatibilityExport!=null){state.putString("compatibilityExport",pendingCompatibilityExport.getName());compatibilityExportStateSaved=true;}if(coverTarget!=null)state.putString("cover",coverTarget.getName());}
+    void addGame() {
+        if (importing) { toast(getString(R.string.operation_busy)); return; }
+        if (!GameStorage.directAvailable(this)) { copyGame(); return; }
+        Ui.Sheet sheet = new Ui.Sheet(this,getString(R.string.add_game));
+        sheet.add("folder",getString(R.string.add_direct),() -> directAccess("add"));
+        sheet.add("disc",getString(R.string.add_image),() -> directAccess("add-image"));
+        sheet.add("zip",getString(R.string.add_zip),() -> directAccess("add-zip"));
+        sheet.divider();
+        sheet.add("download",getString(R.string.add_copy),this::copyGame);
+        sheet.show();
     }
     private void directAccess(String action){
         if(!GameStorage.directAvailable(this))return;
@@ -196,7 +200,7 @@ public final class LauncherActivity extends Activity {
         if(action.equals("add"))GameStorage.choose(this,this::registerDirect);
         else if(action.equals("add-image"))GameStorage.chooseContainer(this,ContainerGame.Kind.IMAGE,this::registerImage);
         else if(action.equals("add-zip"))GameStorage.chooseContainer(this,ContainerGame.Kind.ZIP,this::registerZip);
-        else if(action.startsWith("play:")&&action.substring(5).matches("[a-z0-9-]{1,79}"))play(new File(games,action.substring(5)));
+        else if(action.startsWith("play:")&&GameSettings.validEntryId(action.substring(5)))play(new File(games,action.substring(5)));
     }
     @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] grants){
         super.onRequestPermissionsResult(request,permissions,grants);if(request==GameStorage.REQUEST)storageReady();
@@ -206,7 +210,7 @@ public final class LauncherActivity extends Activity {
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
         try{startActivityForResult(picker,IMPORT_FOLDER);}catch(ActivityNotFoundException e){toast(getString(R.string.file_picker_failed));}
     }
-    private void exportLogs(){
+    void exportLogs(){
         Intent save=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/zip").addCategory(Intent.CATEGORY_OPENABLE);
         save.putExtra(Intent.EXTRA_TITLE,"OpenBGI-logs-"+System.currentTimeMillis()+".zip");
         try{startActivityForResult(save,2);}catch(ActivityNotFoundException e){toast(getString(R.string.file_picker_failed));}
@@ -378,99 +382,47 @@ public final class LauncherActivity extends Activity {
     private void showLibrary(){showLibrary(true);}
     private void showLibrary(boolean validateCompatibility){
         if(isDestroyed()||isFinishing())return;
-        if(screen==null){
-            LinearLayout root=Ui.column(this);
-            status=Ui.text(this,"",14,Ui.INK,true);
-            status.setPadding(dp(16),dp(10),dp(16),dp(10));
-            status.setBackgroundColor(Ui.TINT);
-            status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-            root.addView(status);
-            screen=new LibraryScreen(this,this::libraryCommand);
-            root.addView(screen,new LinearLayout.LayoutParams(-1,0,1));
-            setContentView(root);
-        }
         status.setText(importStatus);
-        status.setVisibility(importing?View.VISIBLE:View.GONE);
-        Map<String,File> covers=new HashMap<>();
-        libraryEntries.clear();
-        try{
-            JSONObject model=new JSONObject();
-            JSONObject labels=new JSONObject();
-            for(int id:new int[]{R.string.library,R.string.guide,R.string.about,R.string.add_game,R.string.search_games,
-                R.string.sort_recent,R.string.sort_name,R.string.play_game,R.string.empty_library,R.string.tagline,
-                R.string.about_openbgi,R.string.about_compat,R.string.app_language_button,R.string.export_runtime_logs,
-                R.string.source_code,R.string.shelf_title,R.string.last_played,R.string.cancel}){
-                labels.put(getResources().getResourceEntryName(id),getString(id));
+        status.setVisibility(importing ? View.VISIBLE : View.GONE);
+        List<LibraryScreen.Entry> entries = new ArrayList<>();
+        String version = versionName();
+        File[] folders = games.listFiles();
+        if (folders != null) for (File dir : folders) {
+            if (!dir.isDirectory() || !(GameImport.gamePresent(dir) || DirectGame.linked(dir) ||
+                    ContainerGame.linked(dir) || dir.getName().equals("external"))) continue;
+            String meta, compatibility;
+            try {
+                GameSettings settings = GameSettings.load(dir);
+                String profile = settings.profile.equals("auto") ? getString(R.string.auto_detect) : settings.profile;
+                meta = AppMessages.encodingLabel(this,settings) + "  ·  " + profile;
+                CompatibilityLabel known = compatibilityLabels.get(dir.getPath());
+                compatibility = !validateCompatibility && known != null &&
+                    known.key.equals(compatibilityKey(this,dir,settings.profile,version)) ? known.text :
+                    getString(known == null ? R.string.compat_unchecked : R.string.compat_recheck);
+            } catch (IOException error) {
+                meta = getString(R.string.settings_load_error);
+                compatibility = getString(R.string.compat_unchecked);
             }
-            labels.put("no_matches",getString(R.string.no_matches,"{game}"));
-            labels.put("manage_title",getString(R.string.manage_title,"{game}"));
-            labels.put("play_title",getString(R.string.play_title,"{game}"));
-            model.put("labels",labels).put("page",page).put("search",search).put("byName",byName)
-                .put("reduceMotion",!android.animation.ValueAnimator.areAnimatorsEnabled())
-                .put("busy",importing).put("language",getResources().getConfiguration().getLocales().get(0).toLanguageTag())
-                .put("version",getString(R.string.app_version,versionName()));
-            boolean direct=GameStorage.directAvailable(this);
-            JSONArray guide=new JSONArray();
-            addGuide(guide,R.string.add_game,direct?R.string.guide_add:R.string.guide_add_saf);
-            if(direct){addGuide(guide,R.string.add_image,R.string.guide_image);addGuide(guide,R.string.add_zip,R.string.guide_zip);}
-            addGuide(guide,R.string.text_encoding,R.string.guide_encoding);
-            addGuide(guide,R.string.guide_controls_title,R.string.guide_controls);
-            addGuide(guide,R.string.guide_saves_title,R.string.guide_saves);
-            model.put("guide",guide);
-            JSONArray entries=new JSONArray();
-            File[] folders=games.listFiles();
-            if(folders!=null)for(File dir:folders){
-                if(!dir.isDirectory() || !(GameImport.gamePresent(dir)||DirectGame.linked(dir)||ContainerGame.linked(dir)||dir.getName().equals("external")))continue;
-                String id=dir.getName();
-                libraryEntries.put(id,dir);
-                JSONObject entry=new JSONObject().put("id",id).put("name",title(dir))
-                    .put("played",new File(dir,".openbgi/last-played.txt").lastModified());
-                File cover=new File(dir,".openbgi/cover.jpg");
-                if(cover.isFile()){covers.put(id,cover);entry.put("cover","/cover/"+Uri.encode(id)+"?v="+cover.lastModified());}
-                try{
-                    GameSettings s=GameSettings.load(dir);
-                    entry.put("meta",AppMessages.encodingLabel(this,s)+" / "+(s.profile.equals("auto")?getString(R.string.auto_detect):s.profile));
-                    CompatibilityLabel known=compatibilityLabels.get(dir.getPath());
-                    String key=compatibilityKey(this,dir,s.profile,versionName());
-                    entry.put("compat",!validateCompatibility&&known!=null&&known.key.equals(key)?known.text:
-                        getString(known==null?R.string.compat_unchecked:R.string.compat_recheck));
-                }catch(IOException error){entry.put("meta",getString(R.string.settings_load_error)).put("compat",getString(R.string.compat_unchecked));}
-                entries.put(entry);
-            }
-            model.put("games",entries).put("count",getString(R.string.game_count,entries.length()));
-            screen.update(model,covers);
-            if(validateCompatibility){
-                // Configuration changes replace the localized worker and cancel its old batch.
-                if(compatibilityWorker!=null&&!compatibilityWorker.context.getResources().getConfiguration().equals(getResources().getConfiguration())){
-                    compatibilityWorker.close();compatibilityWorker=null;
-                }
-                if(compatibilityWorker==null)compatibilityWorker=new CompatibilityWorker(this);
-                compatibilityWorker.submit(new ArrayList<>(libraryEntries.values()),versionName(),++compatibilityRefresh);
-            }
-        }catch(JSONException error){throw new IllegalStateException(error);}
-    }
-    private void addGuide(JSONArray sections,int title,int body){
-        sections.put(new JSONArray().put(getString(title)).put(getString(body)));
+            entries.add(new LibraryScreen.Entry(dir,title(dir),meta,compatibility));
+        }
+        screen.update(entries,importing);
+        if (!validateCompatibility) return;
+        if (compatibilityWorker != null && !compatibilityWorker.context.getResources().getConfiguration()
+                .equals(getResources().getConfiguration())) {
+            compatibilityWorker.close();
+            compatibilityWorker = null;
+        }
+        if (compatibilityWorker == null) compatibilityWorker = new CompatibilityWorker(this);
+        List<File> dirs = new ArrayList<>();
+        for (LibraryScreen.Entry game : entries) dirs.add(game.dir);
+        compatibilityWorker.submit(dirs,version,++compatibilityRefresh);
     }
     private String title(File dir){return read(new File(dir,".openbgi/name.txt"),dir.getName().equals("legacy")?"Fureraba HD":dir.getName());}
-    private void libraryCommand(String action,String value){
-        switch(action){
-            case "page":if("library".equals(value)||"guide".equals(value)||"about".equals(value))page=value;return;
-            case "query":search=value;return;
-            case "sort":byName="name".equals(value);return;
-            case "add":addGame();return;
-            case "play":case "manage":
-                File dir=libraryEntries.get(value);
-                if(dir!=null && !importing){if(action.equals("play"))play(dir);else gameMenu(dir,title(dir));}
-                return;
-            case "language":showLanguagePicker();return;
-            case "logs":exportLogs();return;
-            case "source":
-                try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/liukeyu91/openbgi-android")));}
-                catch(ActivityNotFoundException e){toast(getString(R.string.browser_missing));}
-        }
+    void openSource() {
+        try { startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/liukeyu91/openbgi-android"))); }
+        catch (ActivityNotFoundException e) { toast(getString(R.string.browser_missing)); }
     }
-    private void showLanguagePicker(){
+    void showLanguagePicker(){
         if(importing){toast(getString(R.string.operation_busy));return;}
         if(engineRunning()){toast(getString(R.string.language_exit));return;}
         String[] labels=AppLanguage.labels(this);
@@ -484,37 +436,57 @@ public final class LauncherActivity extends Activity {
             }).setNegativeButton(R.string.cancel,null).create();
         dialog.show();Ui.style(dialog);
     }
-    private String versionName(){
+    String versionName(){
         try{String version=getPackageManager().getPackageInfo(getPackageName(),0).versionName;return version==null?getString(R.string.unknown):version;}
         catch(android.content.pm.PackageManager.NameNotFoundException ignored){return getString(R.string.unknown);}
     }
-    private void gameMenu(File dir,String name) {
-        if(importing)return;
-        boolean linked=DirectGame.linked(dir),container=ContainerGame.linked(dir),removable=linked||container;
-        boolean zip=container && ContainerGame.kind(dir)==ContainerGame.Kind.ZIP;
-        AlertDialog menu=new AlertDialog.Builder(this).setTitle(name).setItems(new String[]{getString(R.string.play_game),getString(R.string.game_settings),getString(R.string.rename),getString(R.string.change_cover),removable?getString(R.string.remove_library):getString(R.string.delete_game),getString(R.string.compat_check),getString(R.string.save_export),getString(R.string.save_import),getString(R.string.process_patch),getString(R.string.patch_overlay)},(d,which)->{
-            if(which==0) play(dir);
-            if(which==1) SettingsDialog.show(this,dir,name,this::showLibrary);
-            if(which==2)rename(dir,name);
-            if(which==3){coverTarget=dir;Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE);try{startActivityForResult(pick,3);}catch(ActivityNotFoundException e){coverTarget=null;toast(getString(R.string.image_picker_failed));}}
-            if(which==5)checkCompatibility(dir);
-            if(which==6)exportSaves(dir,name);
-            if(which==7)importSaves(dir);
-            if(which==8){
-                if(container){toast(getString(zip?R.string.zip_patch_unsupported:R.string.image_patch_unsupported));return;}
-                processTranslation(dir);
-            }
-            if(which==9)patchMenu(dir);
-            if(which==4 && engineRunning()) { toast(getString(R.string.delete_game_exit)); return; }
-            if(which==4) new AlertDialog.Builder(this).setTitle(getString(removable?R.string.remove_game_prompt:R.string.delete_game_prompt,name)).setMessage(linked?getString(R.string.remove_game_body):container?getString(zip?R.string.remove_zip_body:R.string.remove_image_body):getString(R.string.delete_game_body))
-                .setNegativeButton(getString(R.string.cancel),null).setPositiveButton(removable?R.string.remove:R.string.delete,(dialog,w)->new Thread(()->{
-                    try { GameImport.remove(dir.toPath()); runOnUiThread(this::showLibrary); }
-                    catch(IOException error) { runOnUiThread(()->toast(error.getMessage())); }
-                }).start()).show();
-        }).setNegativeButton(getString(R.string.cancel),null).create();menu.show();Ui.style(menu);
+    void gameMenu(File dir, String name) {
+        if (importing) return;
+        boolean linked = DirectGame.linked(dir), container = ContainerGame.linked(dir);
+        boolean zip = container && ContainerGame.kind(dir) == ContainerGame.Kind.ZIP;
+        Ui.Sheet menu = new Ui.Sheet(this,name);
+        menu.add("play",getString(R.string.play_game),() -> play(dir));
+        menu.add("settings",getString(R.string.game_settings),() -> SettingsDialog.show(this,dir,name,this::showLibrary));
+        menu.add("check",getString(R.string.compat_check),() -> checkCompatibility(dir));
+        menu.divider();
+        menu.add("edit",getString(R.string.rename),() -> rename(dir,name));
+        menu.add("image",getString(R.string.change_cover),() -> chooseCover(dir));
+        menu.add("upload",getString(R.string.save_export),() -> exportSaves(dir,name));
+        menu.add("download",getString(R.string.save_import),() -> importSaves(dir));
+        menu.add("language",getString(R.string.process_patch),() -> {
+            if (container) toast(getString(zip ? R.string.zip_patch_unsupported : R.string.image_patch_unsupported));
+            else processTranslation(dir);
+        });
+        menu.add("folder",getString(R.string.patch_overlay),() -> patchMenu(dir));
+        menu.divider();
+        menu.add("delete",getString(linked || container ? R.string.remove_library : R.string.delete_game),
+            Ui.DANGER,() -> confirmRemoval(dir,name,linked,container,zip));
+        menu.show();
+    }
+
+    private void chooseCover(File dir) {
+        coverTarget = dir;
+        Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE);
+        try { startActivityForResult(pick,3); }
+        catch (ActivityNotFoundException e) { coverTarget = null; toast(getString(R.string.image_picker_failed)); }
+    }
+
+    private void confirmRemoval(File dir, String name, boolean linked, boolean container, boolean zip) {
+        if (engineRunning()) { toast(getString(R.string.delete_game_exit)); return; }
+        boolean removable = linked || container;
+        int body = linked ? R.string.remove_game_body : !container ? R.string.delete_game_body :
+            zip ? R.string.remove_zip_body : R.string.remove_image_body;
+        AlertDialog prompt = new AlertDialog.Builder(this)
+            .setTitle(getString(removable ? R.string.remove_game_prompt : R.string.delete_game_prompt,name))
+            .setMessage(body).setNegativeButton(R.string.cancel,null)
+            .setPositiveButton(removable ? R.string.remove : R.string.delete,(dialog,w) -> new Thread(() -> {
+                try { GameImport.remove(dir.toPath()); runOnUiThread(this::showLibrary); }
+                catch (IOException error) { runOnUiThread(() -> toast(error.getMessage())); }
+            },"OpenBGI-Remove").start()).show();
+        prompt.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(Ui.DANGER);
     }
     private void rename(File dir,String name){
-        EditText input=new EditText(this);input.setSingleLine();input.setText(name);input.selectAll();input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(100)});
+        EditText input=new EditText(this);Ui.field(input);input.setSingleLine();input.setText(name);input.selectAll();input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(100)});
         LinearLayout box=Ui.column(this);box.setPadding(dp(24),dp(8),dp(24),0);box.addView(input);
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle(getString(R.string.rename_game)).setView(box).setNegativeButton(getString(R.string.cancel),null).setPositiveButton(getString(R.string.save),null).create();dialog.show();Ui.style(dialog);
         dialog.getButton(-1).setOnClickListener(v->{String value=input.getText().toString().trim();if(value.isEmpty()){input.setError(getString(R.string.game_name_needed));return;}try{write(new File(dir,".openbgi/name.txt"),value);dialog.dismiss();showLibrary();}catch(IOException e){toast(e.getMessage());}});
@@ -548,8 +520,11 @@ public final class LauncherActivity extends Activity {
         return false;
     }
     private File resourceDirectory(File dir) throws IOException {
+        return resourceDirectory(this, dir);
+    }
+    private static File resourceDirectory(Context context, File dir) throws IOException {
         if(dir.getName().equals("external")){
-            File external=getExternalFilesDir(null);if(external!=null)return new File(external,"game");
+            File external=context.getExternalFilesDir(null);if(external!=null)return new File(external,"game");
         }
         // A container game has no resource directory: the mount answers through the volume.
         return DirectGame.resources(dir);
@@ -590,16 +565,7 @@ public final class LauncherActivity extends Activity {
     private void showCompatibility(File dir,ProgramCompatibility.Result result) {
         // A completed scan is immediately authoritative for this render; reject older batch callbacks.
         try{
-            int label;
-            switch(result.status()){
-                case RECHECK:label=R.string.compat_recheck;break;
-                case INCOMPLETE:label=R.string.compat_not_complete;break;
-                case FINDINGS:label=R.string.compat_findings;break;
-                case PARTIAL:label=R.string.compat_partial;break;
-                case PASS:label=R.string.compat_pass;break;
-                default:label=R.string.compat_unchecked;
-            }
-            String text=label==R.string.compat_findings?getString(label,result.findings.size()):getString(label);
+            String text = AppMessages.compatibilitySummary(this, result.status(), result.findings.size());
             compatibilityLabels.put(dir.getPath(),new CompatibilityLabel(compatibilityKey(this,dir,GameSettings.load(dir).profile,versionName()),text));
             compatibilityRefresh++;showLibrary(false);
         }catch(IOException unavailable){}
@@ -642,14 +608,17 @@ public final class LauncherActivity extends Activity {
             runOnUiThread(()->{importing=false;if(isDestroyed()||isFinishing())return;showLibrary();showCompatibility(dir,completed);});
         },"OpenBGI-Compatibility").start();
     }
-    private void play(File dir) {
-        if(importing)return;
-        if(engineRunning()){
-            if(read(new File(getFilesDir(),"active-game.txt"),"").equals(dir.getName()))
-                startActivity(new Intent(this,GameActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
-            else toast(getString(R.string.exit_other_game));
-            return;
-        }
+    // Check again after the core picker. An existing VM keeps its original plan and core.
+    private boolean resumeRunningGame(File dir) {
+        if (!engineRunning()) return false;
+        if (read(new File(getFilesDir(), "active-game.txt"), "").equals(dir.getName()))
+            startActivity(new Intent(this, GameActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+        else
+            toast(getString(R.string.exit_other_game));
+        return true;
+    }
+    void play(File dir) {
+        if (importing || resumeRunningGame(dir)) return;
         boolean container=ContainerGame.linked(dir);
         if((container||DirectGame.linked(dir))&&!GameStorage.granted(this)){
             if(!GameStorage.directAvailable(this))toast(getString(R.string.guide_add_saf));
@@ -709,68 +678,77 @@ public final class LauncherActivity extends Activity {
         dialog.show();Ui.style(dialog);
     }
     private void launchGame(File dir) {
-        if(BuildFeatures.DUAL_CORE) {
-            AlertDialog dialog=new AlertDialog.Builder(this).setTitle(getString(R.string.play_game))
-                .setItems(new String[]{getString(R.string.core_android),
-                    getString(R.string.core_upstream,BuildFeatures.UPSTREAM_CORE_VERSION)},
-                    (d,which)->launchGame(dir,which==1)).create();
-            dialog.show();Ui.style(dialog);return;
+        if (BuildFeatures.DUAL_CORE) {
+            Ui.Sheet cores = new Ui.Sheet(this,getString(R.string.play_game));
+            cores.add("play",getString(R.string.core_android),() -> launchGame(dir,false));
+            cores.add("source",getString(R.string.core_upstream,BuildFeatures.UPSTREAM_CORE_VERSION),() -> launchGame(dir,true));
+            cores.show();
+            return;
         }
         launchGame(dir,false);
     }
-    private void launchGame(File dir,boolean upstream) {
-        if(importing)return;
-        // Resuming an existing VM must not create another plan or change its core.
-        if(engineRunning()){
-            if(read(new File(getFilesDir(),"active-game.txt"),"").equals(dir.getName()))
-                startActivity(new Intent(this,GameActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
-            else toast(getString(R.string.exit_other_game));
+    private void launchGame(File dir, boolean upstream) {
+        if (importing || resumeRunningGame(dir)) return;
+        importing = true;
+        importStatus = getString(R.string.compat_busy);
+        showLibrary();
+        new Thread(() -> {
+            try {
+                LaunchPlanFile prepared = prepareLaunch(dir, upstream);
+                runOnUiThread(() -> startGame(dir, upstream, prepared));
+            } catch (IOException | RuntimeException | LinkageError error) {
+                runOnUiThread(() -> showLaunchError(dir, error));
+            }
+        }, "OpenBGI-LaunchPlan").start();
+    }
+
+    // Release the preparation lock before the engine process can acquire it.
+    private LaunchPlanFile prepareLaunch(File dir, boolean upstream) throws IOException {
+        try (GameDataLock lock = GameDataLock.acquire(dir)) {
+            File resources = resourceDirectory(dir);
+            GameSettings settings = TranslationRuntime.prepare(dir, resources);
+            LaunchPlan plan;
+            try (ResourceLayers layers = ResourceLayers.of(dir, resources)) {
+                synchronized (NativeProgramInspector.class) {
+                    plan = LaunchPlan.prepare(layers, settings, upstream, new NativeProgramInspector());
+                }
+            }
+            return LaunchPlanFile.publish(getFilesDir(), dir.getName(), plan);
+        }
+    }
+
+    private void startGame(File dir, boolean upstream, LaunchPlanFile prepared) {
+        importing = false;
+        if (isDestroyed() || isFinishing()) {
+            prepared.discard();
             return;
         }
-        importing=true;importStatus=getString(R.string.compat_busy);showLibrary();
-        new Thread(()->{
-            File planFile=null;
-            try(GameDataLock lock=GameDataLock.acquire(dir)){
-                File resources=resourceDirectory(dir);
-                GameSettings settings=TranslationRuntime.prepare(dir,resources);
-                LaunchPlan plan;
-                try(ResourceLayers layers=ResourceLayers.of(dir,resources)){
-                    synchronized(NativeProgramInspector.class){
-                        plan=LaunchPlan.prepare(layers,settings,upstream,new NativeProgramInspector());
-                    }
-                }
-                File plans=new File(getFilesDir(),"launch-plans");Files.createDirectories(plans.toPath());
-                String token=UUID.randomUUID().toString();
-                planFile=new File(plans,token+".properties");
-                Properties properties=plan.properties();properties.setProperty("entryId",dir.getName());
-                Path temp=planFile.toPath().resolveSibling(token+".tmp");
-                try{
-                    try(OutputStream out=Files.newOutputStream(temp,StandardOpenOption.CREATE_NEW)){properties.store(out,"OpenBGI one-session launch plan");}
-                    Files.move(temp,planFile.toPath(),StandardCopyOption.ATOMIC_MOVE);
-                }finally{Files.deleteIfExists(temp);}
-                final File prepared=planFile;
-                // Release the preparation lock before another process tries to acquire it.
-                lock.close();
-                runOnUiThread(()->{
-                    importing=false;
-                    if(isDestroyed()||isFinishing()){prepared.delete();return;}
-                    try{
-                        write(new File(getFilesDir(),"active-game.txt"),dir.getName());
-                        try{write(new File(dir,".openbgi/last-played.txt"),Long.toString(System.currentTimeMillis()));}catch(IOException ignored){}
-                        startActivity(new Intent(this,GameActivity.class).putExtra(GameActivity.UPSTREAM,upstream)
-                            .putExtra(GameActivity.PLAN_TOKEN,token).putExtra(GameActivity.ENTRY_ID,dir.getName()));
-                    }catch(IOException error){prepared.delete();showLibrary();toast(error.getMessage());}
-                });
-            }catch(IOException|RuntimeException|LinkageError error){
-                if(planFile!=null)planFile.delete();
-                runOnUiThread(()->{importing=false;if(!isDestroyed()&&!isFinishing()){
-                    showLibrary();new AlertDialog.Builder(this).setTitle(R.string.play_game)
-                        .setMessage(error.getMessage()==null?getString(R.string.engine_start_error):error.getMessage())
-                        .setPositiveButton(R.string.game_settings,(d,w)->SettingsDialog.show(this,dir,title(dir),this::showLibrary))
-                        .setNegativeButton(R.string.cancel,null).show();
-                }});
+        try {
+            write(new File(getFilesDir(), "active-game.txt"), dir.getName());
+            try {
+                write(new File(dir, ".openbgi/last-played.txt"), Long.toString(System.currentTimeMillis()));
+            } catch (IOException ignored) {
+                // Library sorting is optional.
             }
-        },"OpenBGI-LaunchPlan").start();
+            startActivity(new Intent(this, GameActivity.class)
+                .putExtra(GameActivity.UPSTREAM, upstream)
+                .putExtra(GameActivity.PLAN_TOKEN, prepared.token)
+                .putExtra(GameActivity.ENTRY_ID, dir.getName()));
+        } catch (IOException error) {
+            prepared.discard();
+            showLibrary();
+            toast(error.getMessage());
+        }
+    }
+
+    private void showLaunchError(File dir, Throwable error) {
+        importing = false;
+        if (isDestroyed() || isFinishing()) return;
+        showLibrary();
+        new AlertDialog.Builder(this).setTitle(R.string.play_game)
+            .setMessage(error.getMessage() == null ? getString(R.string.engine_start_error) : error.getMessage())
+            .setPositiveButton(R.string.game_settings, (d, w) -> SettingsDialog.show(this, dir, title(dir), this::showLibrary))
+            .setNegativeButton(R.string.cancel, null).show();
     }
     @Override protected void onActivityResult(int request,int result,Intent data) {
         super.onActivityResult(request,result,data);
@@ -786,14 +764,14 @@ public final class LauncherActivity extends Activity {
         }
         if(request>=PATCH_ZIP && request<=PATCH_EXPORT){
             String id=patchGame;patchGame="";
-            if(result==RESULT_OK && data!=null && data.getData()!=null && id.matches("[a-z0-9-]{1,79}"))
+            if(result==RESULT_OK && data!=null && data.getData()!=null && GameSettings.validEntryId(id))
                 runPatchAction(new File(games,id),request,data.getData());
             return;
         }
         if(request==5){
             String id=saveImportGame;saveImportGame="";
             if(result==RESULT_OK && data!=null && data.getData()!=null){
-                if(id.matches("[a-z0-9-]{1,79}"))prepareSaveRestore(data.getData(),new File(games,id));
+                if(GameSettings.validEntryId(id))prepareSaveRestore(data.getData(),new File(games,id));
                 else toast(getString(R.string.save_import_game_missing));
             }
             return;
@@ -801,7 +779,7 @@ public final class LauncherActivity extends Activity {
         if(request==4){
             String id=saveExportGame;saveExportGame="";
             if(result==RESULT_OK && data!=null && data.getData()!=null){
-                if(id.matches("[a-z0-9-]{1,79}"))writeSaveBackup(data.getData(),new File(games,id));
+                if(GameSettings.validEntryId(id))writeSaveBackup(data.getData(),new File(games,id));
                 else {discardExport(data.getData());toast(getString(R.string.save_export_game_missing));}
             }
             return;
@@ -988,31 +966,38 @@ public final class LauncherActivity extends Activity {
             }finally{if(source!=null)source.close();}
         },zip?"OpenBGI-ZipGame":"OpenBGI-DiscImage").start();
     }
-    private void patchMenu(File dir){
-        if(engineRunning()){toast(getString(R.string.patch_exit));return;}
+    private void patchMenu(File dir) {
+        if (engineRunning()) { toast(getString(R.string.patch_exit)); return; }
         try {
-            boolean installed=GamePatch.active(dir)!=null;
-            File report=new File(dir,".openbgi/patch-check.txt");
-            List<String> options=new ArrayList<>(Arrays.asList(getString(R.string.patch_zip),getString(R.string.patch_folder)));
-            if(installed){options.add(getString(R.string.patch_export));options.add(getString(R.string.patch_remove));}
-            int reportIndex=options.size();
-            if(report.isFile())options.add(getString(R.string.patch_check_last));
-            AlertDialog menu=new AlertDialog.Builder(this).setTitle(R.string.patch_overlay).setItems(options.toArray(new String[0]),(d,which)->{
-                if(which==reportIndex){showPatchCheck(read(report,""),null);return;}
-                if(which==3){runPatchAction(dir,0,null);return;}
-                int request=which==0?PATCH_ZIP:which==1?PATCH_FOLDER:PATCH_EXPORT;
-                Intent pick=new Intent(which==0?Intent.ACTION_OPEN_DOCUMENT:
-                    which==1?Intent.ACTION_OPEN_DOCUMENT_TREE:Intent.ACTION_CREATE_DOCUMENT);
-                if(which!=1)pick.setType("application/zip").addCategory(Intent.CATEGORY_OPENABLE);
-                if(which==0)pick.setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES,
-                    new String[]{"application/zip","application/x-zip-compressed","application/octet-stream"});
-                if(which==2)pick.putExtra(Intent.EXTRA_TITLE,"OpenBGI-patch.zip");
-                patchGame=dir.getName();
-                try{startActivityForResult(pick,request);}
-                catch(ActivityNotFoundException error){patchGame="";toast(getString(R.string.browser_missing));}
-            }).setNegativeButton(R.string.cancel,null).create();
-            menu.show();Ui.style(menu);
-        }catch(IOException error){toast(getString(R.string.patch_failed)+error.getMessage());}
+            Ui.Sheet menu = new Ui.Sheet(this,getString(R.string.patch_overlay));
+            menu.add("zip",getString(R.string.patch_zip),() -> choosePatch(dir,PATCH_ZIP));
+            menu.add("folder",getString(R.string.patch_folder),() -> choosePatch(dir,PATCH_FOLDER));
+            File report = new File(dir,".openbgi/patch-check.txt");
+            if (report.isFile())
+                menu.add("check",getString(R.string.patch_check_last),() -> showPatchCheck(read(report,""),null));
+            if (GamePatch.active(dir) != null) {
+                menu.add("upload",getString(R.string.patch_export),() -> choosePatch(dir,PATCH_EXPORT));
+                menu.divider();
+                menu.add("delete",getString(R.string.patch_remove),Ui.DANGER,() -> runPatchAction(dir,0,null));
+            }
+            menu.show();
+        } catch (IOException error) { toast(getString(R.string.patch_failed)+error.getMessage()); }
+    }
+
+    private void choosePatch(File dir, int request) {
+        Intent pick;
+        if (request == PATCH_FOLDER) {
+            pick = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+        } else if (request == PATCH_ZIP) {
+            pick = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE)
+                .putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"application/zip","application/x-zip-compressed","application/octet-stream"});
+        } else {
+            pick = new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/zip")
+                .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"OpenBGI-patch.zip");
+        }
+        patchGame = dir.getName();
+        try { startActivityForResult(pick,request); }
+        catch (ActivityNotFoundException error) { patchGame = ""; toast(getString(R.string.browser_missing)); }
     }
     private void runPatchAction(File dir,int request,Uri uri){
         if(importing || engineRunning()){
@@ -1189,7 +1174,7 @@ public final class LauncherActivity extends Activity {
     }
     @Override public void onBackPressed() {
         if(importing)return;
-        if(!page.equals("library")){page="library";showLibrary();return;}
+        if(screen.back())return;
         super.onBackPressed();
     }
     private void toast(String text) { Toast.makeText(this,text,Toast.LENGTH_LONG).show(); }

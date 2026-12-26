@@ -11,7 +11,7 @@ final class EncodingPreview {
         LinearLayout box=new LinearLayout(a);box.setOrientation(LinearLayout.VERTICAL);
         int pad=(int)(16*a.getResources().getDisplayMetrics().density);box.setPadding(pad,0,pad,0);
         ScrollView scroll=new ScrollView(a);scroll.addView(box);
-        TextView status=new TextView(a);status.setText(a.getString(R.string.encoding_sampling));box.addView(status);
+        TextView status=Ui.text(a,a.getString(R.string.encoding_sampling),14,Ui.MUTED,false);box.addView(status);
         final Thread[] worker=new Thread[1];
         AlertDialog dialog=new AlertDialog.Builder(a).setTitle(a.getString(R.string.encoding_preview)).setView(scroll).setNegativeButton(a.getString(R.string.cancel),null).create();
         dialog.setOnDismissListener(d->{if(worker[0]!=null)worker[0].interrupt();});dialog.show();Ui.style(dialog);
@@ -33,22 +33,33 @@ final class EncodingPreview {
                         ArrayAdapter<String> adapter=new ArrayAdapter<>(a,android.R.layout.simple_spinner_item,names);
                         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);source.setAdapter(adapter);box.addView(source);
                         String[] encodings={"sjis","gbk","utf8","big5"};
-                        LinearLayout row=new LinearLayout(a);TextView[] texts=new TextView[encodings.length];box.addView(row);
-                        for(int enc=0;enc<texts.length;enc++){
-                            texts[enc]=new TextView(a);texts[enc].setTextSize(14);texts[enc].setTextIsSelectable(true);texts[enc].setPadding(0,pad/2,pad/2,pad/2);
-                            row.addView(texts[enc],new LinearLayout.LayoutParams(0,-2,1));
+                        source.setMinimumHeight(Ui.dp(a,48));
+                        TextView[] texts = new TextView[encodings.length];
+                        for (int i=0;i<encodings.length;i++) {
+                            String encoding = encodings[i];
+                            boolean suggested = encoding.equals(recommended);
+                            LinearLayout card = Ui.column(a);
+                            card.setBackground(Ui.shape(a,Ui.PAPER,18));
+                            card.setPadding(pad,pad,pad,pad);
+                            texts[i] = Ui.text(a,"",15,Ui.INK,false);
+                            texts[i].setTextIsSelectable(true);
+                            card.addView(texts[i]);
+                            Ui.space(card,10);
+                            String label = a.getString(suggested ? R.string.encoding_select_recommended :
+                                R.string.encoding_select,AppMessages.encodingName(encoding));
+                            card.addView(Ui.button(a,label,suggested,() -> {
+                                selected.accept(encoding);
+                                dialog.dismiss();
+                            }));
+                            box.addView(card);
+                            Ui.space(box,10);
                         }
                         source.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
                             public void onNothingSelected(AdapterView<?> p){}
                             public void onItemSelected(AdapterView<?> p,View view,int at,long id){
-                                for(int enc=0;enc<texts.length;enc++)texts[enc].setText(AppMessages.encodingName(encodings[enc])+"\n"+AppMessages.encodingPreview(a,preview.get(at).bytes,enc));
+                                for(int enc=0;enc<texts.length;enc++)texts[enc].setText(AppMessages.encodingPreview(a,preview.get(at).bytes,enc));
                             }
                         });
-                        LinearLayout choices=new LinearLayout(a);box.addView(choices);
-                        for(String encoding:encodings){
-                            Button choose=new Button(a);choose.setTextSize(12);choose.setText(a.getString(encoding.equals(recommended)?R.string.encoding_select_recommended:R.string.encoding_select,AppMessages.encodingName(encoding)));
-                            choose.setOnClickListener(v->{selected.accept(encoding);dialog.dismiss();});choices.addView(choose,new LinearLayout.LayoutParams(0,-2,1));
-                        }
                     }
                 });
             }catch(IOException error){a.runOnUiThread(()->{if(dialog.isShowing())status.setText(a.getString(R.string.encoding_sampling_failed,error.getMessage()));});}

@@ -5,6 +5,7 @@
 typedef struct {
     char encoding[16], profile[32], archiveLanguage[3];
     int scale;
+    char product[64];
 } AndroidGameSettings_t;
 
 /* Syntax only: custom profiles may be loaded later by Engine_Main. */

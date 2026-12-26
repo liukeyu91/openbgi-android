@@ -313,4 +313,5 @@
     <string name="caps_standard">"표준 모드 표"</string>
     <string name="caps_probe">"스크립트에서 감지 (실험적)"</string>
     <string name="caps_reset">"프로필 기본값으로 복원"</string>
+    <string name="verifying_launch">실행 설정 확인 중…</string>
 </resources>

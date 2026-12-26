@@ -342,4 +342,5 @@
     <string name="caps_standard">"Standard table"</string>
     <string name="caps_probe">"Detect from scripts (experimental)"</string>
     <string name="caps_reset">"Restore profile defaults"</string>
+    <string name="verifying_launch">Checking launch plan…</string>
 </resources>
