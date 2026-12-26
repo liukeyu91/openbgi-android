@@ -11,6 +11,11 @@
  * to case-corrected POSIX paths. The Windows attributes are approximated: a directory, the
  * owner's write bit as read-only, a leading '.' as hidden.
  */
+/* timegm is a non-POSIX extension; strict host builds must expose it. */
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE 1
+#endif
+
 #include "disc_internal.h"
 
 // ---- files -------------------------------------------------------------------------------------
