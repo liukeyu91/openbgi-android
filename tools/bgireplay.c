@@ -174,7 +174,7 @@ int main(int argc, char** argv)
 	const char* name = NULL;
 	const EngineProfile_t* base;
 	const EngineProfile_t* previous;
-	EngineProfile_t effective;
+	const EngineProfile_t* effective;
 	ReplayProgram* programs = NULL;
 	unsigned seen = 0, values[5] = {0};
 	int profiles = 0, first = argc, i, status = 1;
@@ -227,16 +227,14 @@ int main(int argc, char** argv)
 	{
 		if(!Engine_SelectProfile(name)) { fprintf(stderr, "bgireplay: unknown profile: %s\n", name); goto done; }
 		base = gEngine;
-		effective = *base;
-		if(seen & 1u) effective.screenModes = (int)values[0];
-		if(seen & 2u) effective.seSlots = (int)values[1];
-		if(seen & 4u) effective.richTextMetrics = (int)values[2];
-		if(seen & 8u) effective.textLayoutQueryReversed = (int)values[3];
-		if(seen & 16u) effective.spriteBitmapQuery = (int)values[4];
+		unsigned enabled = 0;
+		for(i = 0; i < (int)BGI_COUNTOF(axes); ++i)
+			if(values[i]) enabled |= 1u << i;
 		programs = (ReplayProgram*)calloc((size_t)(argc - first), sizeof *programs);
 		if(!programs) { fprintf(stderr, "bgireplay: out of memory\n"); goto done; }
 		previous = gEngine;
-		gEngine = &effective;
+		if(!Engine_ApplyCapabilities(seen, enabled, 0)) goto done;
+		effective = gEngine;
 		Vm_TablesInit();
 		for(i = first; i < argc; ++i)
 		{
@@ -244,12 +242,12 @@ int main(int argc, char** argv)
 			uint8_t* data = ReadProgram(argv[i], &p->size);
 			if(!data) { gEngine = previous; goto done; }
 			p->name = Basename(argv[i]);
-			p->analyzable = Compat_CheckProgram(data, p->size, &p->result);
+			p->analyzable = Compat_CheckProgramOffline(data, p->size, &p->result);
 			free(data);
 		}
 		gEngine = previous;
 		printf("{\"core\":\"openbgi-android/static\",\"platform\":\"host\",\"baseProfile\":"); JsonString(base->name);
-		printf(",\"effectiveProfile\":"); JsonProfile(&effective);
+		printf(",\"effectiveProfile\":"); JsonProfile(effective);
 		printf(",\"overrides\":{");
 		for(i = 0; i < (int)BGI_COUNTOF(axes); ++i)
 			if(seen & (1u << i))

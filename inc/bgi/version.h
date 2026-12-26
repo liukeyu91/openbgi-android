@@ -121,6 +121,10 @@ extern const EngineProfile_t* gEngine; // the selected profile, never NULL
  * which load no games.json, take the layouts from it); Engine_ListProfiles
  * prints the table for --list-engines. */
 int Engine_SelectProfile(const char* name);
+/* Bit order shared with bgireplay and Android GameSettings. Only the selected
+ * session copy changes. A conditional display mask may extend an 8-mode table. */
+enum { CAP_DISPLAY = 1, CAP_SE = 2, CAP_METRICS = 4, CAP_LAYOUT = 8, CAP_SPRITE = 16 };
+int Engine_ApplyCapabilities(unsigned specified, unsigned enabled, unsigned displayMask);
 int Engine_ProfileCount(void);
 const EngineProfile_t* Engine_ProfileAt(int i); // NULL past the end
 const EngineProfile_t* Engine_ProfileOfGen(EngineGen_t gen);

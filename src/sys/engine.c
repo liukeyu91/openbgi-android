@@ -232,6 +232,10 @@ int Engine_Init(void)
 	DynMem_Init();
 	if(!Engine_DetectVersion())
 		return 0;
+#ifdef BGI_ANDROID
+	if(!OsAndroid_ApplyCapabilities())
+		return 0;
+#endif
 	Mem_SetSysAreaSize();
 	Display_InitSizeTable(); // the generation's picture sizes (index 2 is 800x600 in all of them)
 	Vm_TablesInit();         // (static data in the original)

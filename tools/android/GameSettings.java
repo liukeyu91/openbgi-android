@@ -10,6 +10,9 @@ final class GameSettings {
     static final int ENCODING_DETECTOR_VERSION = 1;
     private static final String[] ENCODINGS = {"sjis","gbk","utf8","big5"};
     String encoding = "sjis", profile = "auto";
+    // Same order as bgireplay. 0 inherits, 1 disables, 2 enables, 3 probes display modes.
+    static final String[] AXES={"screenModes","seSlots","richTextMetrics","textLayoutQueryReversed","spriteBitmapQuery"};
+    final int[] capabilities=new int[AXES.length];
     String archiveLanguage = "";
     String fontFamily="",translationProfile="";
     boolean automaticEncoding = true;
@@ -51,6 +54,7 @@ final class GameSettings {
         s.encodingDetectorVersion = number(p,"encodingDetectorVersion",0,0,Integer.MAX_VALUE);
         value = p.getProperty("profile", "auto");
         if(member(value, EngineProfiles.NAMES)) s.profile = value;
+        for(int i=0;i<AXES.length;i++)s.capabilities[i]=number(p,"android."+AXES[i],0,0,i==0?3:2);
         value=p.getProperty("fontFamily","");if(validFontFamily(value))s.fontFamily=value;
         value=p.getProperty("translationProfile","");if(value.matches("[A-Za-z0-9._-]{0,80}"))s.translationProfile=value;
         s.scale = number(p,"scale",0,0,2); s.touch = number(p,"touch",0,0,1);
@@ -85,6 +89,11 @@ final class GameSettings {
         File config = new File(game,".openbgi"); Files.createDirectories(config.toPath());
         Properties p = new Properties();
         p.setProperty("encoding",encoding); p.setProperty("profile",profile);
+        for(int i=0;i<AXES.length;i++){
+            int choice=capabilities[i];
+            if(choice<0 || choice>(i==0?3:2))throw new IOException("无效的引擎能力选项");
+            if(choice!=0)p.setProperty("android."+AXES[i],Integer.toString(choice));
+        }
         p.setProperty("archiveLanguage",archiveLanguage);
         p.setProperty("fontFamily",fontFamily);p.setProperty("translationProfile",translationProfile);
         p.setProperty("encodingMode",automaticEncoding?"auto":"manual");

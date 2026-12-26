@@ -331,4 +331,14 @@
     <string name="compat_probe_diagnostics">"分析失败 %1$d · 读取失败 %2$d · 预算跳过 %3$d · 无效报告 %4$d · 未保留证据 %5$d"</string>
     <string name="compat_probe_reason">"%1$s：结构匹配 %2$d · 显示冲突 %3$d · 有效代码读取 %4$d · 优先 %5$s"</string>
     <string name="compat_probe_evidence">"%1$s · %2$s · %3$s @ $%4$08X · 指令 $%5$04X · %6$s · 值 $%7$08X · 参数 %8$d · 可信度 %9$d"</string>
+    <string name="caps_title">"OpenBGI Android · 高级选项"</string>
+    <string name="caps_display">"显示模式"</string>
+    <string name="caps_sound">"音效槽位"</string>
+    <string name="caps_metrics">"返回富文本度量"</string>
+    <string name="caps_layout">"反转排版查询参数"</string>
+    <string name="caps_sprite">"查询立绘位图"</string>
+    <string name="caps_inherit">"跟随档案"</string>
+    <string name="caps_standard">"标准模式表"</string>
+    <string name="caps_probe">"按脚本检测（实验）"</string>
+    <string name="caps_reset">"恢复档案默认值"</string>
 </resources>

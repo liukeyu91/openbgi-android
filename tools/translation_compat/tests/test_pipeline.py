@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 
 """Synthetic archives and profiles; no commercial files are test fixtures."""
+import hashlib
 import json
 from pathlib import Path
 import struct
@@ -207,6 +208,46 @@ class PipelineTests(unittest.TestCase):
             self.profile['sources'][0]['format'] = wrong
             path.write_text(json.dumps(self.profile))
             with self.assertRaises(FormatError): read_profile(path)
+
+    def test_optional_carrier_sha256_anchor(self):
+        carrier = self.game / 'patch.exe'
+        original = pe_carrier(evb([('intro', b'old')]))
+        different = pe_carrier(evb([('intro', b'new')]))
+        self.assertEqual(len(original), len(different))
+        carrier.write_bytes(original)
+        self.profile['sources'] = [{'format': 'evb-pe', 'path': 'patch.exe', 'select': ['*'],
+                                    'sha256': hashlib.sha256(original).hexdigest().upper()}]
+        config = self.base / 'profile.json'
+        config.write_text(json.dumps(self.profile), encoding='utf-8')
+        profile = read_profile(config)
+        self.assertEqual(plan_report(self.game, profile)['runtime_recommendations']['text_encoding'], 'gbk')
+        out = self.base / 'matched'
+        manifest = convert(self.game, profile, out)
+        self.assertEqual(manifest['sources'][0]['sha256'], profile['sources'][0]['sha256'].lower())
+        self.assertEqual((out / 'intro').read_bytes(), b'old')
+        carrier.write_bytes(different)
+        with self.assertRaisesRegex(FormatError, 'SHA-256 mismatch'):
+            plan_report(self.game, profile)
+        mismatch = self.base / 'unmatched'
+        with self.assertRaisesRegex(FormatError, 'SHA-256 mismatch'):
+            convert(self.game, profile, mismatch)
+        self.assertFalse(mismatch.exists())
+        carrier.write_bytes(original)
+        read = EvbPe.read
+        def replaced_during_import(container, entry):
+            result = read(container, entry)
+            carrier.write_bytes(different)
+            return result
+        changed = self.base / 'changed-during-import'
+        with patch.object(EvbPe, 'read', replaced_during_import):
+            with self.assertRaisesRegex(FormatError, 'SHA-256 mismatch'):
+                convert(self.game, profile, changed)
+        self.assertFalse(changed.exists())
+        for wrong in ('', 'a' * 63, 'z' * 64, 123, None, []):
+            self.profile['sources'][0]['sha256'] = wrong
+            config.write_text(json.dumps(self.profile), encoding='utf-8')
+            with self.assertRaisesRegex(FormatError, 'Invalid source sha256'):
+                read_profile(config)
 
     def test_excludes_progress_and_windows_binaries(self):
         self.write_arc([('intro', b'toy'), ('BGI.gdb', b'progress'),

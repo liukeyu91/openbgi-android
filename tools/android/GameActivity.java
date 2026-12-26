@@ -72,7 +72,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     private native void nativeDialogResult(int serial, int result);
     private native void nativeEditChanged(byte[] text, int revision, boolean ime);
     private native boolean nativeCreate(String internal, String external, int scaleMode,long sessionEpoch,boolean upstream,
-        String plannedProfile,String plannedEncoding,String plannedLanguage);
+        String plannedProfile,String plannedEncoding,String plannedLanguage,
+        int specifiedCaps,int enabledCaps,int displayMask);
     private native void nativeFontFamily(String family);
     private native void nativeSurface(Surface surface);
     private native void nativeVsync();
@@ -216,7 +217,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         long sessionEpoch=CrashLogs.beginSession(this,game,storage,data,settings,upstream);
         nativeFontFamily(settings.fontFamily);
         ready = nativeCreate(getFilesDir().getAbsolutePath(), external == null ? "" : external.getAbsolutePath(), settings.scale,sessionEpoch,upstream,
-            launch.plan.profile,launch.plan.encoding,launch.plan.archiveLanguage);
+            launch.plan.profile,launch.plan.encoding,launch.plan.archiveLanguage,
+            launch.plan.specifiedCaps,launch.plan.enabledCaps,launch.plan.displayMask);
         if(!ready) {
             CrashLogs.recordStartFailure(this,game,getString(R.string.engine_start_error));
             Toast.makeText(this, getString(R.string.engine_start_error), Toast.LENGTH_LONG).show();

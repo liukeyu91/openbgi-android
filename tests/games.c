@@ -89,6 +89,42 @@ static void TestDefaults(void)
 		CHECK(!strcmp(Engine_ProductName(), "MakingLoversFullHD"));
 	}
 	{
+		const uint8_t fd[] = "MakingLoversFD01", other[] = "MakingLoversFD02", prefix[] = "XMakingLoversFD01";
+		CHECK(Engine_DetectGame(fd, sizeof fd) != NULL && !strcmp(gEngine->name, "1.659.8"));
+		CHECK(!strcmp(Engine_ProductName(), "MakingLoversFD01") && gEngine->seSlots == 128);
+		CHECK(Engine_FindGame(other, sizeof other) == -1);
+		CHECK(Engine_FindGame(prefix, sizeof prefix) == -1);
+		CHECK(Engine_FindGame(fd, sizeof fd - 1) == -1);
+	}
+	{
+		const uint8_t trial[] = "HoukagoCinderella2TV", base[] = "HoukagoCinderella2";
+		const uint8_t other[] = "HoukagoCinderella2TV2", prefix[] = "XHoukagoCinderella2TV";
+		CHECK(Engine_DetectGame(trial, sizeof trial) != NULL && !strcmp(gEngine->name, "1.680"));
+		CHECK(!strcmp(Engine_ProductName(), "HoukagoCinderella2TV"));
+		CHECK(Engine_FindGame(base, sizeof base) == -1);
+		CHECK(Engine_FindGame(other, sizeof other) == -1);
+		CHECK(Engine_FindGame(prefix, sizeof prefix) == -1);
+		CHECK(Engine_FindGame(trial, sizeof trial - 1) == -1);
+	}
+	{
+		const uint8_t trial[] = "JewelryHeartsAcademiaTV", base[] = "JewelryHeartsAcademia";
+		const uint8_t other[] = "JewelryHeartsAcademiaTV2", prefix[] = "XJewelryHeartsAcademiaTV";
+		CHECK(Engine_DetectGame(trial, sizeof trial) != NULL && !strcmp(gEngine->name, "1.680"));
+		CHECK(!strcmp(Engine_ProductName(), "JewelryHeartsAcademiaTV"));
+		CHECK(Engine_FindGame(base, sizeof base) == -1);
+		CHECK(Engine_FindGame(other, sizeof other) == -1);
+		CHECK(Engine_FindGame(prefix, sizeof prefix) == -1);
+		CHECK(Engine_FindGame(trial, sizeof trial - 1) == -1);
+	}
+	{
+		const uint8_t trial[] = "SacletTV2", both[] = "Saclet\0SacletTV2", other[] = "SacletTV20";
+		CHECK(Engine_DetectGame(trial, sizeof trial) != NULL && !strcmp(gEngine->name, "1.653"));
+		CHECK(!strcmp(Engine_ProductName(), "SacletTV2"));
+		CHECK(Engine_FindGame(trial, sizeof trial - 1) == -1);
+		CHECK(Engine_FindGame(other, sizeof other) == -1);
+		CHECK(Engine_DetectGame(both, sizeof both) != NULL && !strcmp(Engine_ProductName(), "SacletTV2"));
+	}
+	{
 		const uint8_t saclet[] = "Saclet", unrelated[] = "SacletX";
 		CHECK(Engine_DetectGame(saclet, sizeof saclet) != NULL && !strcmp(gEngine->name, "1.659"));
 		CHECK(!strcmp(Engine_ProductName(), "Saclet") && gEngine->gen == GEN_1_659 && gEngine->compat == 172);

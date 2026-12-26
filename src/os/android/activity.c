@@ -53,6 +53,20 @@ static void RunReport(const char* field,const char* value)
     OsAndroid_Log(line);
 }
 
+int OsAndroid_ApplyCapabilities(void)
+{
+    AndroidHost_t* host = gAndroidHost;
+    if(!host || !host->hasLaunchPlan || host->run) return 0;
+    if(!host->specifiedCaps && !host->displayMask) return !host->enabledCaps;
+    if(!Engine_ApplyCapabilities(host->specifiedCaps,host->enabledCaps,host->displayMask)) return 0;
+    char line[192];
+    snprintf(line,sizeof line,"base=%s explicit=%#x displayEvidence=%#x modes=%d se=%d metrics=%d reversed=%d sprite=%d",
+        gEngine->name,host->specifiedCaps,host->displayMask,gEngine->screenModes,gEngine->seSlots,
+        gEngine->richTextMetrics,gEngine->textLayoutQueryReversed,gEngine->spriteBitmapQuery);
+    RunReport("capabilities",line);
+    return 1;
+}
+
 void OsAndroid_ReportVm(int final)
 {
     static uint64_t next;
@@ -189,7 +203,8 @@ static int CopyPlanString(JNIEnv* env,jstring value,char* out,size_t size)
 
 JNIEXPORT jboolean JNICALL Java_org_openbgi_port_GameActivity_nativeCreate(
     JNIEnv* env, jobject activity, jstring internalPath, jstring externalPath, jint scaleMode, jlong sessionEpoch, jboolean upstream,
-    jstring plannedProfile, jstring plannedEncoding, jstring plannedLanguage)
+    jstring plannedProfile, jstring plannedEncoding, jstring plannedLanguage,
+    jint specifiedCaps, jint enabledCaps, jint displayMask)
 {
     AndroidHost_t* host;
     pthread_t worker;
@@ -198,6 +213,7 @@ JNIEXPORT jboolean JNICALL Java_org_openbgi_port_GameActivity_nativeCreate(
     jclass cls;
     char profile[32], encoding[16], language[3];
     if(gHost || !internalPath || !externalPath ||
+        (upstream && (specifiedCaps || enabledCaps || displayMask)) ||
         !CopyPlanString(env,plannedProfile,profile,sizeof profile) ||
         !CopyPlanString(env,plannedEncoding,encoding,sizeof encoding) ||
         !CopyPlanString(env,plannedLanguage,language,sizeof language) ||
@@ -231,6 +247,9 @@ JNIEXPORT jboolean JNICALL Java_org_openbgi_port_GameActivity_nativeCreate(
     strcpy(host->plannedProfile,profile);
     strcpy(host->plannedEncoding,encoding);
     strcpy(host->plannedLanguage,language);
+    host->specifiedCaps=specifiedCaps;
+    host->enabledCaps=enabledCaps;
+    host->displayMask=displayMask;
     host->hasLaunchPlan=1;
     if(pthread_mutex_init(&host->lock, NULL) != 0) goto freeHost;
     if(!InitWindowEvent(&host->changed))

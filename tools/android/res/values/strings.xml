@@ -332,4 +332,14 @@
     <string name="compat_probe_diagnostics">"Analysis failures: %1$d · read failures: %2$d · budget skips: %3$d · invalid reports: %4$d · omitted evidence: %5$d"</string>
     <string name="compat_probe_reason">"%1$s: structural matches %2$d · display conflicts %3$d · valid code reads %4$d · preferred %5$s"</string>
     <string name="compat_probe_evidence">"%1$s · %2$s · %3$s @ $%4$08X · opcode $%5$04X · %6$s · value $%7$08X · parameter %8$d · confidence %9$d"</string>
+    <string name="caps_title">"OpenBGI Android · Advanced"</string>
+    <string name="caps_display">"Display modes"</string>
+    <string name="caps_sound">"Sound effect slots"</string>
+    <string name="caps_metrics">"Return rich text metrics"</string>
+    <string name="caps_layout">"Reverse layout query arguments"</string>
+    <string name="caps_sprite">"Query sprite bitmaps"</string>
+    <string name="caps_inherit">"Use profile"</string>
+    <string name="caps_standard">"Standard table"</string>
+    <string name="caps_probe">"Detect from scripts (experimental)"</string>
+    <string name="caps_reset">"Restore profile defaults"</string>
 </resources>

@@ -16,6 +16,7 @@
  * (Fx_ptcl_*, Fx_rain_*) that only fetch the manager pointer; the handlers
  * here call the graphics manager (gGfx) directly.
  */
+#include <string.h>
 #include "bgi/vm.h"
 #include "bgi/error.h"
 #include "bgi/msg.h"
@@ -92,20 +93,28 @@ static int Opcode_Ext1_PtclSetDraw(Thread_t* t) // C0 05: handle, x, y, effect, 
 	return 0;
 }
 
-/* C0 06: handle, count, depth-widths, priority-offsets -> . */
-static int Opcode_Ext1_PtclSetLayers(Thread_t* t)
+// Depth widths are in camera units. Priority offsets run from the farthest layer to the nearest.
+static int Opcode_Ext1_PtclSetLayers(Thread_t* t) // C0 06: handle, count, depths, priorities →
 {
-	const int32_t* priorities = (const int32_t*)PopPtr(t);
-	const int32_t* depths = (const int32_t*)PopPtr(t);
+	uint32_t priorityPtr = Thread_Pop(t), depthPtr = Thread_Pop(t);
 	int count = (int)Thread_Pop(t);
 	uint32_t handle = Thread_Pop(t);
 	ParticleScreen_t* screen = (ParticleScreen_t*)Gfx_FindParticle(gGfx, handle);
+	int32_t depths[16], priorities[16];
+	const uint8_t *d, *r;
+	uint32_t bytes;
 	if(!screen)
 		ScriptError(MSG_BAD_PTCL_HANDLE, t);
-	int result = ParticleScreen_SetLayers(screen, gGfx->comp, count, depths, priorities);
-	if(result == 7)
+	if(count < 1 || count > 16)
 		EXT_ERROR(t, "Invalid particle layer count: %d", count);
-	if(result == 8)
+	bytes = (uint32_t)count * sizeof(int32_t);
+	d = ResolveSpan(depthPtr, t, bytes);
+	r = ResolveSpan(priorityPtr, t, bytes);
+	if(!d || !r)
+		ScriptError("Invalid particle layer arrays", t);
+	memcpy(depths, d, bytes);
+	memcpy(priorities, r, bytes);
+	if(ParticleScreen_SetLayers(screen, gGfx->comp, count, depths, priorities) == 8)
 		for(int i = 0; i < count; i++)
 			CheckPriority((uint32_t)screen->obj.priority + (uint32_t)priorities[i], t);
 	return 0;
@@ -715,11 +724,11 @@ static int Opcode_Ext1_LoadBwef(Thread_t* t) // C0 F0: out, &count, arc, name, b
 void Vm_OptableC0Init(void)
 {
 	static const OpEntry_t ops[] = {
-		{0x06, Opcode_Ext1_PtclSetLayers, GEN_FIRST, GEN_LAST},
 		{0x00, Opcode_Ext1_PtclCreate, GEN_FIRST, GEN_LAST},
 		{0x01, Opcode_Ext1_PtclDelete, GEN_FIRST, GEN_LAST},
 		{0x04, Opcode_Ext1_PtclShow, GEN_FIRST, GEN_LAST},
 		{0x05, Opcode_Ext1_PtclSetDraw, GEN_FIRST, GEN_LAST},
+		{0x06, Opcode_Ext1_PtclSetLayers, GEN_1_599, GEN_LAST},
 		{0x08, Opcode_Ext1_PtclRedraw, GEN_FIRST, GEN_LAST},
 		{0x09, Opcode_Ext1_PtclSetAuto, GEN_FIRST, GEN_LAST},
 		{0x0A, Opcode_Ext1_PtclSetRectLimit, GEN_FIRST, GEN_LAST},

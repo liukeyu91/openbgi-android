@@ -52,7 +52,9 @@
  * A failure means an instruction computes, pushes or pops differently
  * from the original, which every script would notice.
  */
+#include "bgi/asm.h"
 #include "bgi/vm.h"
+#include "bgi/gfx/bmpmgr.h"
 #include "bgi/sys.h"
 #include "bgi/error.h"
 #include "bgi/strutil.h"
@@ -1609,9 +1611,85 @@ static void TestUpstreamOpcodes(void)
 	Vm_TablesInit();
 }
 
+static void TestMemoryPictures(const char* profile)
+{
+	static const uint32_t formats[] = {0, 1, 4};
+	Bmp_t b;
+	uint32_t file, raw, small, size;
+	size_t i;
+	CHECK(Engine_SelectProfile(profile));
+	Vm_TablesInit();
+	gBmpMgr = BmpMgr_New(2);
+	CHECK(BmpMgr_Create(gBmpMgr, 1, 7, 3, PM_RGB32));
+	CHECK(BmpMgr_GetInfo(gBmpMgr, &b, 1));
+	memset(b.pixels, 92, b.pitch * b.h);
+	file = GAlloc(4096);
+	raw = GAlloc(16 + 7 * 3 * 3);
+	small = GAlloc(5);
+	for(i = 0; i < BGI_COUNTOF(formats); i++)
+	{
+		uint8_t* p = ResolvePtr(raw, gT);
+		memset(p, 0, 79);
+		CHECK(Call(0x90, 0xce, (uint32_t[]){file, DataPtr(0x601), 1, formats[i], 90}, 5) == 0);
+		memcpy(&size, gT->data + 0x601, 4);
+		CHECK(size > 5 && size <= 4096);
+		CHECK(Call(0x80, 0xcf, (uint32_t[]){raw, file, size}, 3) == 0);
+		CHECK(p[0] == 7 && p[2] == 3 && p[4] == 24 && p[16] == 92 && p[78] == 92);
+		CHECK(Call(0x80, 0xcf, (uint32_t[]){small, file, size}, 3) != 0);
+		CHECK(Call(0x80, 0xcf, (uint32_t[]){raw, file, 1}, 3) != 0);
+		CHECK(Call(0x90, 0xce, (uint32_t[]){small, DataPtr(0x601), 1, formats[i], 90}, 5) != 0);
+		CHECK(!memcmp(gT->data + 0x601, &(uint32_t){0}, 4));
+	}
+	CHECK(GFree(file) && GFree(raw) && GFree(small));
+	BmpMgr_Delete(gBmpMgr);
+	gBmpMgr = NULL;
+	CHECK(Engine_SelectProfile("1.69/444"));
+	Vm_TablesInit();
+}
+
+static void TestBlobTables(const char* profile)
+{
+	uint8_t* d = gT->data;
+	uint32_t id, src, index[4];
+	CHECK(Engine_SelectProfile(profile));
+	Vm_TablesInit();
+	CHECK(Call(0x81, 0xd0, (uint32_t[]){DataPtr(0x601), 2}, 2) == 0);
+	memcpy(&id, d + 0x601, 4);
+	src = GAlloc(4);
+	CHECK(src != 0);
+	memcpy(ResolvePtr(src, gT), "a\0bc", 4);
+	CHECK(Call(0x81, 0xd2, (uint32_t[]){0, id, 42, src, 4}, 5) == 0);
+	CHECK(GFree(src));
+	CHECK(Call(0x81, 0xd4, (uint32_t[]){DataPtr(0x641), DataPtr(0x610), id, 42}, 4) == 0);
+	CHECK(!memcmp(d + 0x641, "a\0bc", 4) && !memcmp(d + 0x610, &(uint32_t){4}, 4));
+	CHECK(Call(0x81, 0xd2, (uint32_t[]){0, id, 7, DataPtr(0x641), 3}, 5) == 0);
+	CHECK(Call(0x81, 0xd2, (uint32_t[]){0, id, 42, DataPtr(0x643), 2}, 5) == 0);
+	CHECK(Call(0x81, 0xd2, (uint32_t[]){0, id, 9, DataPtr(0x641), 1}, 5) != 0);
+	CHECK(Call(0x81, 0xd5, (uint32_t[]){DataPtr(0x621), DataPtr(0x610), id}, 3) == 0);
+	memcpy(index, d + 0x621, sizeof index);
+	CHECK(!memcmp(d + 0x610, &(uint32_t){2}, 4));
+	CHECK(index[0] == 42 && index[1] == 2 && index[2] == 7 && index[3] == 3);
+	CHECK(Call(0x81, 0xd3, (uint32_t[]){id, 42}, 2) == 0);
+	CHECK(Call(0x81, 0xd4, (uint32_t[]){0, 0, id, 42}, 4) != 0);
+	CHECK(Call(0x81, 0xd4, (uint32_t[]){DataPtr(0x651), DataPtr(0x610), id, 7}, 4) == 0);
+	CHECK(!memcmp(d + 0x651, "a\0b", 3));
+	CHECK(Call(0x81, 0xd1, &id, 1) == 0);
+	CHECK(Call(0x81, 0xd1, &id, 1) != 0);
+	CHECK(Engine_SelectProfile("1.69/444"));
+	Vm_TablesInit();
+}
+
 static void TestRasterCompatibility(void)
 {
     Engine_SelectProfile("1.659");Vm_TablesInit();
+    {
+        Asm_t a={0};
+        PushI32(&a,0x12345678u);PushI32(&a,0xffffffffu);
+        Op(&a,0x91);Op(&a,0xf6);Ret(&a);
+        CHECK(Run(&a)==4 && Depth()==2 && Top()==4);
+        Thread_Pop(gT);
+        CHECK(Top()==0x12345678u);
+    }
     for(int key=0;key<3;key++)for(int value=0;value<3;value++){
         Asm_t a={0};uint32_t selector=key==0?0x01220000u:key==1?0x80111600u:0xdeadbeefu;
         PushI32(&a,0x12345678u);PushI32(&a,selector);PushI32(&a,value==2?0xffffffffu:(uint32_t)value);
@@ -1685,6 +1763,68 @@ static void Test680(void)
 	DynMem_FreeAll();
 }
 
+static void TestPanelWait(void)
+{
+	static const char* const profiles[] = {"1.667", "1.669", "1.680"};
+	// 73, push_code_off 0, jcc 0, fall through to ret
+	static const uint8_t code[] = {0x73, 0x06, 0xff, 0xff, 0x15, 0x00, 0x17};
+	static const uint32_t cases[][8] = {
+		{1, 0, 0, 3, 3, 5, 5, 1},
+		{2, 0, 0, 0xffffffffu, 0xffffffffu, 0, 0, 1},
+		{0, 0, 0, 3, 3, 5, 5, 0},
+		{1, 2, 0, 3, 3, 5, 5, 0},
+		{1, 0, 1, 3, 3, 5, 5, 0},
+		{1, 0, 0, 4, 3, 5, 5, 0},
+		{1, 0, 0, 3, 3, 0, 0xffffffffu, 0},
+	};
+	Thread_t* t = gT;
+	char before[0x40];
+	size_t i, j, k;
+	int pops, pushes;
+	printf("panel wait test\n");
+	snprintf(before, sizeof before, "%s", gEngine->name);
+	CHECK(Engine_SelectProfile("1.662"));
+	Vm_TablesInit();
+	CHECK(!vm_optable_main[0x73]);
+	CHECK(!Asm_OpName(0, 0x73, GEN_1_662));
+	CHECK(!Asm_StackEffect(0, 0x73, GEN_1_662, &pops, &pushes));
+	memcpy(t->code, code, sizeof code);
+	t->codeUsed = sizeof code;
+	for(i = 0; i < sizeof profiles / sizeof profiles[0]; i++)
+	{
+		const char* name;
+		CHECK(Engine_SelectProfile(profiles[i]));
+		Vm_TablesInit();
+		name = Asm_OpName(0, 0x73, gEngine->gen);
+		CHECK(name && !strcmp(name, "panel_wait_test"));
+		CHECK(Asm_StackEffect(0, 0x73, gEngine->gen, &pops, &pushes) && pops == 7 && pushes == 1);
+		CHECK(vm_optable_main[0x73] && vm_optable_main[0x73] != Opcode_NotImplemented);
+		if(!vm_optable_main[0x73] || vm_optable_main[0x73] == Opcode_NotImplemented)
+			continue;
+		for(j = 0; j < sizeof cases / sizeof cases[0]; j++)
+		{
+			uint32_t wait = cases[j][7];
+			Thread_SetIP(t, 0);
+			t->sp = t->stackEntries - 4; // arguments wrap around the circular stack
+			Thread_Push(t, 0xfeedbeef);
+			for(k = 0; k < 7; k++)
+				Thread_Push(t, cases[j][k]);
+			CHECK(Thread_FetchOp(t) == 0x73);
+			CHECK(vm_optable_main[0x73](t) == 0);
+			CHECK(t->ip == 1 && t->sp == t->stackEntries - 2 && Top() == wait);
+			CHECK(Thread_FetchOp(t) == 0x06);
+			CHECK(vm_optable_main[0x06](t) == 0);
+			CHECK(Thread_FetchOp(t) == 0x15);
+			CHECK(vm_optable_main[0x15](t) == 0);
+			CHECK(t->ip == (wait ? 0u : 6u));
+			CHECK(t->sp == t->stackEntries - 3 && Top() == 0xfeedbeef);
+		}
+	}
+	t->sp = 0;
+	CHECK(Engine_SelectProfile(before));
+	Vm_TablesInit();
+}
+
 int main(void)
 {
 	setenv("BGI_MSGBOX_STDERR", "1", 1); // error boxes go to stderr instead of a dialog
@@ -1707,9 +1847,16 @@ int main(void)
 	TestVectorNormalize();
 	TestFixedVectorsAndArrays();
 	TestModuleBounds();
+	TestMemoryPictures("1.636");
+	TestMemoryPictures("1.667");
+	TestMemoryPictures("1.680");
+	TestBlobTables("1.636");
+	TestBlobTables("1.667");
+	TestBlobTables("1.680");
 	TestRasterCompatibility();
 	TestUpstreamOpcodes();
 	Test680();
+	TestPanelWait();
 	Thread_Delete(gT);
 	OS_Shutdown();
 	if(gFails)

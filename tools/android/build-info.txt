@@ -1,3 +1,6 @@
 Android baseline: 4e06addfe5d7512de04e8d8163db1703e452d8bf
 Upstream fork point: 74f5aef97ff900474c01d381eb29e2dfd95551e2
 Selected upstream changes: 257a20d
+Release: 1.0.5-android
+Upstream build base: 75df65a2ae2bf0e2e8dc9c8f23546adc8d42de1c
+Upstream cumulative patch SHA-256: 531ec35b25526ca20d118b85320005258680eaf2f69065a247c9eb871afc39c8

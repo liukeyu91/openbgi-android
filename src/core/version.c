@@ -113,6 +113,30 @@ int Engine_SelectProfile(const char* name)
 	return 0;
 }
 
+int Engine_ApplyCapabilities(unsigned specified, unsigned enabled, unsigned displayMask)
+{
+	static EngineProfile_t session;
+	const unsigned all = CAP_DISPLAY | CAP_SE | CAP_METRICS | CAP_LAYOUT | CAP_SPRITE;
+	if((specified & ~all) || (enabled & ~specified) ||
+		(displayMask && ((specified & CAP_DISPLAY) || (displayMask & ~0xffffu) || !(displayMask & 0xff00u))))
+		return 0;
+	/* Only these tables have identical entries 0..7 in normal and HD mode. */
+	if(displayMask && gEngine->gen >= GEN_1_659 && gEngine->screenModes == 0)
+	{
+		specified |= CAP_DISPLAY;
+		enabled |= CAP_DISPLAY;
+	}
+	if(!specified) return 1;
+	session = *gEngine;
+	if(specified & CAP_DISPLAY) session.screenModes = (enabled & CAP_DISPLAY) ? 16 : 0;
+	if(specified & CAP_SE) session.seSlots = (enabled & CAP_SE) ? 128 : 0;
+	if(specified & CAP_METRICS) session.richTextMetrics = !!(enabled & CAP_METRICS);
+	if(specified & CAP_LAYOUT) session.textLayoutQueryReversed = !!(enabled & CAP_LAYOUT);
+	if(specified & CAP_SPRITE) session.spriteBitmapQuery = !!(enabled & CAP_SPRITE);
+	gEngine = &session;
+	return 1;
+}
+
 const EngineProfile_t* Engine_ProfileOfGen(EngineGen_t gen)
 {
 	return &kDefaultProfiles[gen];
@@ -194,13 +218,21 @@ static const struct
 	{"YoakemaeyoriRuriironaWin10", "1.659", NULL},
 	{"YoakemaeyoriRuriironaPS2Win10", "1.659", NULL},
 	{"YoakemaeyoriRuriironaMCWin10", "1.659", NULL},
+	// ss_trial2 (1.658.3) checks its own product. Keep the tested 1.653 fallback dialect.
+	{"SacletTV2", "1.653", NULL},
 	// Saclet's original reports 1.658.5 / compatibility 1.72; its boot uses
 	// the ordinary late-1.65x dialect and checks the product returned by 80 E8.
 	{"Saclet", "1.659", NULL},
 	{"MadoiShirokinoKamikakushi", "1.659", NULL},
 	{"MakingLoversFullHD", "1.659.8", NULL},
+	// FD Vol.01 (PE 1.647): verified fallback with 128 SE slots and 91 0A.
+	{"MakingLoversFD01", "1.659.8", NULL},
 	{"Yumahorome", "1.662", NULL},
 	{"ArcanaAlchemia", "1.667", NULL},
+	// Houkago Cinderella 2 trial v1.01 (PE 1.666) needs the 1.680 AddFp at IPL entry.
+	{"HoukagoCinderella2TV", "1.680", NULL},
+	// Jewelry Hearts Academia trial (PE 1.664.2.0) uses the existing 1.680 probe result.
+	{"JewelryHeartsAcademiaTV", "1.680", NULL},
 	{"LovepicalPoppy", "1.680", NULL},
 	{"HarukaAonoHanayomeni", "1.669", NULL},
 };

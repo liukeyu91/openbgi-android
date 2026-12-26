@@ -168,6 +168,62 @@ class ReplayTests(unittest.TestCase):
         base["programs"][0]["analyzable"] = False
         self.assertFalse(replay.structurally_complete(base))
 
+    def test_offline_se_proposal_bounds_and_authority(self):
+        ids = [{"sha256": "example", "logicalName": "environ._bp"}]
+        evidence = {"kind": 4, "opcode": 0xa009, "offset": 0x45d, "value": 78, "aux": 64, "confidence": 1}
+        program = {"analyzable": True, "instructions": 6, "problems": 0, "issueTotal": 1,
+                   "issues": [{"kind": 5, "opcode": 0xa009, "offset": 0x45d}], "evidence": [evidence]}
+        run = {"programs": [program]}
+        self.assertTrue(replay.structurally_complete(run))
+        reason, = replay.se_proposal(run, ids)
+        self.assertEqual((reason["capability"], reason["minimumSlotCount"], reason["confidence"]),
+                         ("seSlots", 79, "low-conditional"))
+        evidence["value"] = 127
+        self.assertEqual(replay.se_proposal(run, ids)[0]["minimumSlotCount"], 128)
+        for value in (0, 63, 128, 129, -1, True):
+            with self.subTest(value=value):
+                evidence["value"] = value
+                self.assertEqual(replay.se_proposal(run, ids), [])
+        evidence["value"] = 78
+        evidence["aux"] = 128
+        self.assertEqual(replay.se_proposal(run, ids), [])
+        evidence["aux"] = 64
+        program["issues"][0]["kind"] = 2
+        self.assertEqual(replay.se_proposal(run, ids), [])
+        program["issues"] = []
+        program["analyzable"] = False
+        self.assertEqual(replay.se_proposal(run, ids), [])
+        program["analyzable"] = True
+        program["evidence"] = []
+        self.assertEqual(replay.se_proposal(run, ids), [])
+
+    def test_se_variant_keeps_other_profile_axes(self):
+        base = {key: 0 for key in ("generation", "compat", "tagShift", "tagCode", "tagData", "tagHeap",
+                    "dynFirst", "dynCount", "heapLimit", "bootCode", "bootData", *replay.AXES)}
+        base["name"] = "base"
+        identities = [{"sha256": "a", "logicalName": "environ._bp"}]
+        args = SimpleNamespace(all_profiles=False, profile=["base"], set=[], propose=True)
+        calls = []
+        def invoke(arguments):
+            if arguments == ["--profiles"]:
+                return {"profiles": [base]}
+            changes = replay.parse_overrides([arguments[i + 1] for i,x in enumerate(arguments) if x == "--set"])
+            calls.append(changes)
+            effective = dict(base, **changes)
+            ext = changes.get("seSlots") == 128
+            return {"effectiveProfile": effective, "baseProfile": "base", "overrides": changes,
+                    "programs": [{"analyzable": True, "instructions": 6, "problems": 0,
+                      "issueTotal": 0 if ext else 1, "issues": [] if ext else [{"kind": 5, "opcode": 0xa009}],
+                      "evidenceTotal": 1, "evidence": [{"kind": 4, "opcode": 0xa009, "offset": 2,
+                        "value": 78, "aux": 128 if ext else 64, "confidence": 1}]}]}
+        report = replay._run_verified(args, {}, ["fixture"], identities, "manifest", None, "analyzer", [], invoke)
+        self.assertEqual(calls, [{}, {}, {"seSlots": 128}, {"seSlots": 128}])
+        variant = report["replays"][1]
+        self.assertEqual(variant["overrides"], {"seSlots": 128})
+        self.assertEqual(variant["result"]["effectiveProfile"]["screenModes"], 0)
+        self.assertFalse(report["selectionApplied"])
+        self.assertFalse(report["runtimeVerified"])
+
 
 if __name__ == "__main__":
     unittest.main()

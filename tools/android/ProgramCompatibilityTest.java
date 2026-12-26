@@ -81,13 +81,18 @@ public final class ProgramCompatibilityTest {
         }
         Probe probe=new Probe();
         ProgramCompatibility.Result r=scan(game,"auto",probe);
-        check(r.candidates.equals(Arrays.asList("1.616","1.636")) && r.profile.isEmpty());
-        check(r.samples==1 && r.status()==ProgramCompatibility.Status.INCOMPLETE);
+        check(r.candidates.equals(Arrays.asList("1.616","1.636")) && r.profile.equals("1.616"));
+        check(r.samples==1 && r.checked==1 && r.status()==ProgramCompatibility.Status.FINDINGS);
+        Path undecodable=game.resolve("unreadable._bp");
+        Files.write(undecodable,program(0x21));
+        r=scan(game,"auto",probe);
+        check(r.outcome==ProgramCompatibility.ProbeOutcome.TIED && r.profile.isEmpty() && r.selectionSource.equals("unresolved"));
+        Files.delete(undecodable);
         for(int hint=1;hint<=2;hint++){
             probe.hint=hint;
             r=scan(game,"auto",probe);
             check(r.preferred.equals(Collections.singletonList("1.636")));
-            check(r.candidates.equals(Arrays.asList("1.636","1.616")) && r.profile.isEmpty());
+            check(r.candidates.equals(Arrays.asList("1.636","1.616")) && r.profile.equals("1.636"));
         }
         probe.hint=0;
         Files.write(game.resolve("title._bp"),program(0x56));
@@ -195,10 +200,12 @@ public final class ProgramCompatibilityTest {
         check(result.outcome==ProgramCompatibility.ProbeOutcome.NO_EVIDENCE && result.candidates.isEmpty());
         probe.mode=2;result=scan(manual,"auto",probe);
         check(result.outcome==ProgramCompatibility.ProbeOutcome.TIED && result.candidates.equals(Arrays.asList("1.616","1.636")));
+        check(result.profile.equals("1.616") && result.selectionSource.equals("compatible-base") && result.checked==1);
         check(result.candidateReasons.stream().filter(x->x.candidate).allMatch(x->x.structuralMatches==1 && x.validCodeReads==0));
         probe.mode=7;result=scan(manual,"auto",probe);
         check(result.outcome==ProgramCompatibility.ProbeOutcome.UNIQUE && result.profile.equals("1.636") && result.selectionSource.equals("script-probe"));
         probe.mode=8;result=scan(manual,"auto",probe);
+        check(result.profile.equals("1.636"));
         check(result.preferred.equals(Collections.singletonList("1.636")) && result.candidateReasons.stream().anyMatch(x->x.profile.equals("1.616") && x.modeMismatch==1));
         probe.mode=5;result=scan(manual,"auto",probe);
         check(result.preferred.isEmpty() && result.candidates.equals(Arrays.asList("1.616","1.636")));

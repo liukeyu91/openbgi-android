@@ -12,12 +12,13 @@ typedef struct CompatEvidence {
 	uint32_t kind, opcode, offset, value, aux, confidence;
 	/* kind 1: display mask / mode count, confidence 1 (conditional).
 	 * kind 2: valid tagged code read / byte width, confidence 2 (static).
-	 * kind 3: out-of-range tagged code read / byte width, confidence 1. */
+	 * kind 3: out-of-range tagged code read / byte width, confidence 1.
+	 * kind 4 (offline only): A009 literal SE slot / active slot count, confidence 1. */
 } CompatEvidence_t;
 #define COMPAT_MAX_PROGRAM (8u * 1024u * 1024u)
 typedef struct CompatIssue {
 	uint32_t opcode, offset;
-	int kind; /* 1: unimplemented; 2: undefined in profile; 3: unavailable on host; 4: possible display mode mismatch */
+	int kind; /* 1: unimplemented; 2: undefined in profile; 3: unavailable on host; 4: possible display mode mismatch; 5: possible SE slot mismatch (offline only) */
 } CompatIssue_t;
 typedef struct CompatResult {
 	uint32_t instructions, problems, total, codeReads;
@@ -31,4 +32,7 @@ typedef struct CompatResult {
  * serializes a configure/check session. No engine initialization or execution. */
 const char* Compat_Configure(const char* gamesJson, const char* profile, const uint8_t* boot, uint32_t size);
 int Compat_CheckProgram(const uint8_t* file, uint32_t size, CompatResult_t* result);
+/* The host replay has extra evidence/issue kinds; do not use its output for
+ * the Android JNI v2 protocol or automatic profile selection. */
+int Compat_CheckProgramOffline(const uint8_t* file, uint32_t size, CompatResult_t* result);
 #endif

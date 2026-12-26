@@ -122,6 +122,7 @@ int BmpOp_CreateLikeFile(int slot, const char* arc, const char* name);
 int BmpOp_LoadPicture(int slot, const char* path, int mode);
 /* "90 C5" (1.553 on): the bitmap as a picture file, format 0 BMP, 1 JPEG (quality), 4 PNG; 0 ok, 0x80000003 no
  * bitmap, 0x80000004 bad format, 0x80000005 not written */
+int BmpOp_EncodePicture(int slot, uint32_t format, int quality, uint8_t** out, size_t* length);
 int BmpOp_SavePicture(int slot, const char* path, uint32_t format, int quality);
 // "91 18" / "91 19": Blit_Xform / Blit_XformCopy of src into dst; 0 ok, 1 / 2 no bitmap, 3 zero scale
 int BmpOp_Xform(int dst, int32_t x16, int32_t y16, int src, int32_t cx16, int32_t cy16, int32_t angle,

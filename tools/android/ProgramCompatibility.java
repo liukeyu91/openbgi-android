@@ -293,7 +293,7 @@ final class ProgramCompatibility {
             default:return 3;
         }
     }
-    private static void suggest(Result r,List<Entry> entries,Entry startup,byte[] boot,String table,Analyzer analyzer,String[] candidateOrder)throws IOException{
+    private static List<Sample> samples(Result r,List<Entry> entries,Entry startup,byte[] boot)throws IOException{
         List<Sample> samples=new ArrayList<>();samples.add(new Sample(startup,boot));
         List<Entry> ordered=new ArrayList<>(entries);
         ordered.sort(Comparator.comparingInt(ProgramCompatibility::sampleOrder)
@@ -312,8 +312,48 @@ final class ProgramCompatibility {
                 remaining-=Math.max((int)e.size,bytes.length);
             }catch(InterruptedIOException stop){throw stop;}catch(IOException ignored){r.readFailures++;}
         }
+        return samples;
+    }
+    // Probe only the selected base. Evidence retained while ranking other profiles
+    // can be truncated and must never supply an override for this one.
+    static final class DisplayHint {
+        final String sha256;
+        final int offset,mask;
+        DisplayHint(String sha256,int offset,int mask){this.sha256=sha256;this.offset=offset;this.mask=mask;}
+    }
+    static DisplayHint displayHint(ResourceLayers layers,GameSettings settings,Analyzer analyzer,DisplayHint verify)throws IOException{
+        Result r=new Result();r.language=layers.resolve(settings.archiveLanguage);
+        List<Entry> entries=inventory(layers,r);
+        Entry startup=findBoot(entries);
+        if(startup==null)throw new IOException("启动脚本已变化");
+        for(Sample sample:samples(r,entries,startup,read(startup))){
+            cancelled();
+            if(verify!=null){
+                if(sample.sha256.equals(verify.sha256) && verify.offset<sample.bytes.length-16)return verify;
+                continue;
+            }
+            Report report=parseReport(analyzer.analyze(sample.bytes));
+            if(!report.decodes())continue;
+            int[] raw=report.raw;
+            for(int i=0;i<report.count;i++){
+                int issue=5+3*i;
+                if(raw[issue]!=0x8060 || raw[issue+2]!=4)continue;
+                for(int j=0;j<report.evidenceCount;j++){
+                    int at=report.evidenceStart+6*j,mask=raw[at+3];
+                    if(raw[at]==1 && raw[at+1]==0x8060 && raw[at+2]==raw[issue+1] &&
+                        raw[at+2]<sample.bytes.length-16 && raw[at+4]==8 && mask>=256 && mask<=65535)
+                        return new DisplayHint(sample.sha256,raw[at+2],mask);
+                }
+            }
+        }
+        if(verify!=null)throw new IOException("显示模式证据已变化，请重新准备启动");
+        return null;
+    }
+    private static void suggest(Result r,List<Entry> entries,Entry startup,byte[] boot,String table,Analyzer analyzer,String[] candidateOrder)throws IOException{
+        List<Sample> samples=samples(r,entries,startup,boot);
         BitSet[] matches=new BitSet[samples.size()];for(int i=0;i<matches.length;i++)matches[i]=new BitSet();
         BitSet available=new BitSet(),modeMismatch=new BitSet(),codeReads=new BitSet();
+        int[] missing=new int[EngineProfiles.NAMES.length];
         int[] structure=new int[EngineProfiles.NAMES.length],mismatch=new int[structure.length],reads=new int[structure.length];
         // Normalize caller order so bounded retained evidence is deterministic as well.
         Set<String> requested=new HashSet<>(Arrays.asList(candidateOrder));
@@ -325,7 +365,11 @@ final class ProgramCompatibility {
                 Report report=analyze(r,analyzer,samples.get(i),name,"suggest");
                 if(report==null || !report.decodes())continue;
                 matches[i].set(index);structure[index]++;
-                for(int j=0;j<report.count;j++)if(report.raw[7+3*j]==4){modeMismatch.set(index);mismatch[index]++;}
+                for(int j=0;j<report.count;j++){
+                    int kind=report.raw[7+3*j];
+                    if(kind==4){modeMismatch.set(index);mismatch[index]++;}
+                    if(kind==1)missing[index]++;
+                }
                 if(report.codeReads>0){codeReads.set(index);reads[index]=(int)Math.min(Integer.MAX_VALUE,(long)reads[index]+report.codeReads);}
             }
         }
@@ -334,6 +378,10 @@ final class ProgramCompatibility {
         BitSet best=(BitSet)possible.clone();best.andNot(modeMismatch);
         if(best.isEmpty())best.or(possible);
         if(best.intersects(codeReads))best.and(codeReads);
+        // Compare handler coverage only for profiles decoding the same samples.
+        int minimum=Integer.MAX_VALUE;
+        for(int i=best.nextSetBit(0);i>=0;i=best.nextSetBit(i+1))minimum=Math.min(minimum,missing[i]);
+        for(int i=best.nextSetBit(0);i>=0;i=best.nextSetBit(i+1))if(missing[i]>minimum)best.clear(i);
         if(!best.equals(possible)){
             for(int i=best.nextSetBit(0);i>=0;i=best.nextSetBit(i+1))r.preferred.add(EngineProfiles.NAMES[i]);
             r.candidates.addAll(r.preferred);
@@ -345,6 +393,9 @@ final class ProgramCompatibility {
             possible.isEmpty()?ProbeOutcome.CONFLICT:noEvidence?ProbeOutcome.NO_EVIDENCE:
             r.candidates.size()==1?ProbeOutcome.UNIQUE:ProbeOutcome.TIED;
         if(available.isEmpty())r.outcome=ProbeOutcome.NO_EVIDENCE;
+        // A tie identifies a usable base, not an exact version. Built-in order breaks equal scores.
+        if(r.outcome==ProbeOutcome.TIED && r.samples==samples.size() && r.protocolErrors==0 && r.readFailures==0)
+            r.selectionSource="compatible-base";
         for(int i=available.nextSetBit(0);i>=0;i=available.nextSetBit(i+1))
             r.candidateReasons.add(new CandidateReason(EngineProfiles.NAMES[i],structure[i],mismatch[i],reads[i],
                 r.preferred.contains(EngineProfiles.NAMES[i]),r.candidates.contains(EngineProfiles.NAMES[i])));
@@ -378,15 +429,18 @@ final class ProgramCompatibility {
         String profile=analyzer.select(path,preference,boot);
         if((profile==null || profile.isEmpty()) && boot!=null){
             suggest(r,entries,startup,boot,path,analyzer,candidateOrder);
-            if(r.candidates.size()!=1)return r;
+            if(r.outcome!=ProbeOutcome.UNIQUE && !r.selectionSource.equals("compatible-base"))return r;
             // Reconfigure after probing. The last tested profile may differ.
-            profile=analyzer.select(path,r.candidates.get(0),null);
+            String base=r.candidates.get(0);
+            profile=analyzer.select(path,base,null);
+            if(!base.equals(profile)){r.selectionSource="unresolved";return r;}
         }
         if(profile==null || profile.isEmpty()){
             if(r.outcome==ProbeOutcome.NOT_RUN)r.outcome=r.readFailures>0?ProbeOutcome.UNREADABLE:ProbeOutcome.NO_EVIDENCE;
             return r;
         }
-        r.selectionSource=!preference.equals("auto")?"manual":r.outcome==ProbeOutcome.UNIQUE?"script-probe":"game-match";
+        if(r.outcome!=ProbeOutcome.TIED)
+            r.selectionSource=!preference.equals("auto")?"manual":r.outcome==ProbeOutcome.UNIQUE?"script-probe":"game-match";
         r.profile=profile;
         if(resolveOnly)return r; // Launch resolution is bounded sampling, not a 128 MiB audit.
         int done=0;
@@ -436,7 +490,7 @@ final class ProgramCompatibility {
             sourceStamp="|"+stamp.path+"|"+stamp.modified+"|"+stamp.bytes+"|"+stamp.fileKey;
         }
         GameSettings settings=GameSettings.load(game);
-        return "probe4-v2-index|openbgi-android/static|"+version+"|"+preference+"|"+file.getCanonicalPath()+"|"+file.lastModified()+"|"+file.length()+
+        return "probe5-compatible-base|openbgi-android/static|"+version+"|"+preference+"|"+file.getCanonicalPath()+"|"+file.lastModified()+"|"+file.length()+
             "|"+layers.base.getCanonicalPath()+"|"+settings.encoding+"|"+settings.archiveLanguage+
             "|"+settings.translationProfile+"|"+settings.profile+"|"+CompatibilityCache.inventory(layers)+"|"+CompatibilityCache.config(file)+
             (language==null?"":"|"+language.id)+(patch==null?"":"|"+patch.getName())+

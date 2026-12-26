@@ -73,6 +73,29 @@ public final class PatchImportTest {
             File carrier=game(base,"embedded");byte[] header=new byte[512];header[0]='M';header[1]='Z';put(header,60,64);header[64]='P';header[65]='E';header[100]='E';header[101]='V';header[102]='B';
             ByteArrayOutputStream pe=new ByteArrayOutputStream();pe.write(header);pe.write(evb(new String[]{"intro"},new byte[][]{translated},false));Files.write(carrier.toPath().resolve("patch.exe"),pe.toByteArray());
             check(run(carrier).resources==1,"Validated embedded EVB, skips literal magic");
+            byte[] originalCarrier=pe.toByteArray(),differentCarrier=originalCarrier.clone();differentCarrier[differentCarrier.length-1]^=1;
+            StringBuilder anchor=new StringBuilder();for(byte h:java.security.MessageDigest.getInstance("SHA-256").digest(originalCarrier))anchor.append(String.format(Locale.ROOT,"%02x",h&255));
+            String adapterId="making-fd01-evb-resources";
+            PatchImport.Profile anchored=new PatchImport.Profile(adapterId,"1.659.8","gbk","Noto Sans CJK SC",new PatchImport.Source[]{
+                new PatchImport.Source("evb-pe","patch.exe","",new String[]{"*"},new String[0],anchor.toString().toUpperCase(Locale.ROOT))});
+            File exact=game(base,"anchored-exact");Path exactCarrier=exact.toPath().resolve("patch.exe");Files.write(exactCarrier,originalCarrier);
+            result=PatchImport.process(exact,new PatchImport.Profile[]{anchored},(a,b)->{});GameSettings exactSettings=new GameSettings();result.apply(exactSettings);
+            check(result.resources==1&&result.profile.equals(adapterId)&&exactSettings.profile.equals("1.659.8")&&exactSettings.encoding.equals("gbk")&&!exactSettings.automaticEncoding,"Matching SHA-256 selects anchored runtime adapter");
+            File other=game(base,"anchored-other");Files.write(other.toPath().resolve("patch.exe"),differentCarrier);
+            result=PatchImport.process(other,new PatchImport.Profile[]{anchored},(a,b)->{});GameSettings otherSettings=new GameSettings();result.apply(otherSettings);
+            check(result.resources==1&&result.profile.isEmpty()&&result.engine.isEmpty()&&result.encoding.isEmpty()&&otherSettings.profile.equals("auto")&&otherSettings.automaticEncoding&&otherSettings.fontFamily.isEmpty(),"Same-name different carrier uses generic import without anchored defaults");
+            check(Arrays.equals(Files.readAllBytes(other.toPath().resolve("intro")),Arrays.copyOfRange(differentCarrier,differentCarrier.length-translated.length,differentCarrier.length)),"Generic path still extracts the actual alternate resource");
+            java.nio.file.attribute.FileTime originalTime=Files.getLastModifiedTime(exactCarrier);Files.write(exactCarrier,differentCarrier);Files.setLastModifiedTime(exactCarrier,originalTime);
+            exactSettings.chooseEncoding("sjis");exactSettings.profile="1.636";exactSettings.fontFamily="Noto Serif CJK SC";
+            result=PatchImport.process(exact,new PatchImport.Profile[]{anchored},(a,b)->{});result.apply(exactSettings);
+            check(result.profile.isEmpty()&&exactSettings.translationProfile.isEmpty()&&exactSettings.profile.equals("1.636")&&exactSettings.encoding.equals("sjis")&&exactSettings.fontFamily.equals("Noto Serif CJK SC"),"Reimport mismatch clears stale adapter but keeps explicit user options");
+            exactSettings.save(exact);GameSettings migrated=TranslationRuntime.prepare(exact,exact);
+            check(migrated.translationProfile.isEmpty()&&migrated.profile.equals("1.636")&&migrated.encoding.equals("sjis"),"Generic import report does not restore rejected adapter");
+            try{new PatchImport.Source("evb-pe","patch.exe","",new String[]{"*"},new String[0],"bad");throw new AssertionError("Invalid SHA-256 accepted");}catch(IllegalArgumentException expectedBad){checks++;}
+            // The generated descriptor must carry the confirmed corpus anchor, not only the filename.
+            boolean generatedAnchor=false;for(PatchImport.Profile profile:PatchProfiles.ALL)if(profile.id.equals(adapterId))for(PatchImport.Source source:profile.sources)
+                if(source.path.equals("MakingLovers_FD01_CHS.exe")&&source.sha256.equals("d6d8893e51da2524354e19d6423cfec3061d2168412fc80d245556dd53c52d3a"))generatedAnchor=true;
+            check(generatedAnchor,"FD1 profile generator carries the verified carrier digest");
             File conflicting=game(base,"conflict");Files.write(conflicting.toPath().resolve("a.pck"),evb(new String[]{"intro"},new byte[][]{text("a")},false));Files.write(conflicting.toPath().resolve("b.pck"),evb(new String[]{"intro"},new byte[][]{text("b")},false));
             reject(()->run(conflicting));check(!new File(conflicting,"intro").exists(),"Conflicts publish nothing");
             File duplicates=game(base,"identical");byte[] bundle=evb(new String[]{"intro"},new byte[][]{translated},false);Files.write(duplicates.toPath().resolve("a.pck"),bundle);Files.write(duplicates.toPath().resolve("b.chs"),bundle);

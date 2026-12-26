@@ -55,6 +55,24 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(replay['staticStatus'], 'findings')
         self.assertEqual(replay['failures'][0]['issues'][0]['offset'], 482)
 
+    def test_offline_se_finding_does_not_promote_runtime(self):
+        report = self.fixture()
+        program = report['replays'][0]['result']['programs'][0]
+        program.update(issueTotal=1, issues=[{'kind': 5, 'opcode': 0xa009, 'offset': 0x45d}],
+                       evidenceTotal=1, evidence=[{'kind': 4, 'opcode': 0xa009, 'offset': 0x45d,
+                                                  'value': 78, 'aux': 64, 'confidence': 1}])
+        row = module.matrix([('edition', 'CN', report, 'c' * 64)])['rows'][0]
+        self.assertEqual(row['staticReplays'][0]['staticStatus'], 'findings')
+        self.assertTrue(all(x['status'] == 'pending' and x['evidence'] is None for x in row['runtime'].values()))
+
+    def test_markdown_distinguishes_independent_capability_axes(self):
+        report = self.fixture()
+        base = report['replays'][0]
+        report['replays'].extend([dict(base, overrides={'screenModes': 16}), dict(base, overrides={'seSlots': 128})])
+        text = module.markdown(module.matrix([('edition', 'CN', report, 'c' * 64)]))
+        self.assertIn('screenModes=16', text)
+        self.assertIn('seSlots=128', text)
+
     def test_complete_clean_report_and_optional_structure_flag(self):
         report = self.fixture()
         self.assertEqual(self.replay(report)['staticStatus'], 'pass')
@@ -180,7 +198,7 @@ class MatrixTests(unittest.TestCase):
                 self.replay(value)
 
     def test_issue_fields_and_totals_rejected(self):
-        for key, values in (('kind', (0, 5, True, -1)), ('opcode', (-1, True, 2 ** 32)),
+        for key, values in (('kind', (0, 6, True, -1)), ('opcode', (-1, True, 2 ** 32)),
                             ('offset', (-1, True, 2 ** 32))):
             for value in values:
                 report = self.fixture()

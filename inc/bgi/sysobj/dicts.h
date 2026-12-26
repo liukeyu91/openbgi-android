@@ -15,6 +15,20 @@
 
 #include "bgi/common.h"
 
+// 81 D0-D5: integer keys, variable-size records in insertion order.
+typedef struct {
+	uint32_t key, size;
+	uint8_t* data;
+} BlobEntry_t;
+
+typedef struct {
+	uint32_t capacity, count;
+	BlobEntry_t entries[];
+} BlobTable_t;
+
+uint32_t Blob_Create(uint32_t* outId, uint32_t capacity);
+BlobTable_t* Blob_Find(uint32_t id);
+
 // a new dictionary of `elemSize`-byte records (at least 2), its id in *outId ("80 D0"); 0 ok, 0x80000001 bad size
 uint32_t Dict_Create(uint32_t* outId, uint32_t elemSize);
 // delete a dictionary with its entries ("80 D1"); 0 ok, 0x80000002 unknown dictionary

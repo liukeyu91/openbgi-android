@@ -198,7 +198,14 @@ int main(void)
 	CHECK(ParticleScreen_SetLayers(p, gGfx->comp, 0, depths, priorities) == 7);
 	CHECK(p->layerCount == 0);
 	CHECK(ParticleScreen_SetLayers(p, gGfx->comp, 17, depths, priorities) == 7);
-	CHECK(ParticleScreen_SetLayers(p, gGfx->comp, 2, depths, priorities) == 0);
+	memcpy(t->data + 32, depths, sizeof depths);
+	memcpy(t->data + 40, priorities, sizeof priorities);
+	Thread_Push(t, 42);
+	Thread_Push(t, handle);
+	Thread_Push(t, 2);
+	Thread_Push(t, VM_TAG_DATA | 32);
+	Thread_Push(t, VM_TAG_DATA | 40);
+	CHECK(vm_optable_C0[0x06](t) == 0 && Thread_Pop(t) == 42);
 	CHECK(p->layerCount == 2 && gGfx->comp->objectCount == before + 2);
 	Gfx_ParticleShow(gGfx, handle, 1);
 	Gfx_ParticleSetDraw(gGfx, handle, 3, 4, 0x80, 256, 30);

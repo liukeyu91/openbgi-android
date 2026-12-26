@@ -8,11 +8,11 @@ Tests use desktop builds of the port's cores unless marked as device tests.
 |---|---|---|---|
 | Fureraba HD (Simplified Chinese) | `FriendToLoverHD` | 1.616 | Android core load and backlog passed in an older Android device test. 1.1 untested. |
 | Kanojo Step (Simplified Chinese) | `KanojoStep` | 1.636 | Android core prologue and loading passed in an older Android device test. 1.1 untested. |
-| Making Lovers HD (Japanese) | `MakingLoversFullHD` | 1.659.8 | Android core opening and quick save/load passed in an older desktop test. 1.1 untested. |
-| Making Lovers HD (Simplified Chinese) | `MakingLoversFullHD` | 1.659.8 | Playable through the opening scenes on both cores. |
+| Making Lovers HD (Japanese) | `MakingLoversFullHD` | 1.659.8 | Both desktop cores reached the opening dialogue. The 1.1 core also opened display settings. An older Android core desktop test passed quick save/load. |
+| Making Lovers HD (Simplified Chinese) | `MakingLoversFullHD` | 1.659.8 | Both desktop cores displayed the translated title menu, opening dialogue and display settings. Quick save and load after restart passed on 1.1. |
 | Lovepical Poppy (Simplified Chinese) | `LovepicalPoppy` | 1.680 | Playable through the opening scenes on both cores. |
 | Lovepical Poppy (Traditional Chinese) | `LovepicalPoppy` | 1.680 | Playable through the opening scenes on 1.1 and an older Android core build. |
-| Lovepical Poppy (English) | `LovepicalPoppy` | 1.680 | Reached the opening scenes on an older Android core build. 1.1 exits before the title on automatic startup. A manual product name worked in the desktop test. |
+| Lovepical Poppy (English) | `LovepicalPoppy` | 1.680 | Reached the opening scenes on an older Android core build. The current 1.1 desktop build reaches the opening scenes automatically with the English program hash in its built-in game table. Tested for 93 seconds with fontconfig. |
 
 *Playable* follows upstream usage and can indicate incomplete gameplay testing. [Upstream desktop results](https://github.com/Cytlan/openbgi/blob/75df65a2ae2bf0e2e8dc9c8f23546adc8d42de1c/README.md#games) · [Report a result](android-smoke-test.md)
 

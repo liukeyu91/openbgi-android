@@ -29,6 +29,7 @@
  * between builds has one handler per variant.
  */
 #include "bgi/vm.h"
+#include "bgi/picture.h"
 #include "bgi/wait.h"
 #include "bgi/waitobj.h"
 #include "bgi/error.h"
@@ -1833,6 +1834,36 @@ static int Opcode_Sys_DcfsDecode(Thread_t* t) // 80 C5: dst, src → n
 	return 0;
 }
 
+// 80 CF: dst, encoded bytes, length -> status. Plain BGI header and packed BGR rows.
+static int Opcode_Sys_DecodePicture(Thread_t* t)
+{
+	uint32_t size = Thread_Pop(t);
+	const uint8_t* src = ResolveSpan(Thread_Pop(t), t, size);
+	uint32_t dst = Thread_Pop(t), status = 0x80000005u;
+	Picture_t pic;
+	if(src && size && Picture_Decode(src, size, &pic))
+	{
+		uint64_t pixels = (uint64_t)pic.width * pic.height;
+		if(pic.width <= UINT16_MAX && pic.height <= UINT16_MAX && pixels <= (UINT32_MAX - 16) / 3)
+		{
+			uint8_t* out = ResolveSpan(dst, t, 16 + (uint32_t)pixels * 3);
+			if(out)
+			{
+				uint16_t header[8] = {(uint16_t)pic.width, (uint16_t)pic.height, 24, 0, 0, 0,
+					(uint16_t)pic.width, (uint16_t)pic.height};
+				uint32_t i;
+				memcpy(out, header, sizeof header);
+				for(i = 0; i < pixels; i++)
+					memcpy(out + 16 + 3 * (size_t)i, pic.bgra + 4 * (size_t)i, 3);
+				status = 0;
+			}
+		}
+		Picture_Free(&pic);
+	}
+	Thread_Push(t, status);
+	return 0;
+}
+
 // -------------------------------------------------------------------------
 // 80 D0 .. 80 DF : dictionaries and string tables
 // -------------------------------------------------------------------------
@@ -2517,6 +2548,7 @@ void Vm_Optable80Init(void)
 		{0xC1, Opcode_Sys_SdcDecode, GEN_FIRST, GEN_LAST},
 		{0xC4, Opcode_Sys_DcfsEncodeAsync, GEN_FIRST, GEN_LAST},
 		{0xC5, Opcode_Sys_DcfsDecode, GEN_FIRST, GEN_LAST},
+		{0xCF, Opcode_Sys_DecodePicture, GEN_1_599, GEN_LAST},
 		{0xD0, Opcode_Sys_DictCreate, GEN_FIRST, GEN_LAST},
 		{0xD1, Opcode_Sys_DictDelete, GEN_FIRST, GEN_LAST},
 		{0xD2, Opcode_Sys_DictSet, GEN_FIRST, GEN_LAST},

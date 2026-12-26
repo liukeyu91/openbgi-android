@@ -44,7 +44,7 @@ final class CompatibilityExport {
         string(b,"build",safeBuild(build));string(b,"profile",safeProfile(r.profile));
         b.append(",\"candidates\":");profiles(b,r.candidates);
         b.append(",\"preferred\":");profiles(b,r.preferred);
-        string(b,"selectionSource",oneOf(r.selectionSource,"unresolved","manual","script-probe","game-match"));
+        string(b,"selectionSource",oneOf(r.selectionSource,"unresolved","manual","script-probe","game-match","compatible-base"));
         string(b,"outcome",r.outcome==null?"redacted":r.outcome.name());
         string(b,"status",r.status().name());
         b.append(",\"counts\":{");

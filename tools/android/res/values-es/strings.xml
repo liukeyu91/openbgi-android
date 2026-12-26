@@ -303,4 +303,14 @@
     <string name="compat_candidates">"Perfiles posibles según %1$d scripts (OpenBGI Android, sin confirmar)\n%2$s"</string>
     <string name="compat_preferred">"Probar primero según los parámetros: %1$s"</string>
     <string name="compat_mode_mismatch">"Puede que este perfil no admita un modo de pantalla"</string>
+    <string name="caps_title">"OpenBGI Android · Opciones avanzadas"</string>
+    <string name="caps_display">"Modos de pantalla"</string>
+    <string name="caps_sound">"Canales de efectos de sonido"</string>
+    <string name="caps_metrics">"Devolver métricas de texto enriquecido"</string>
+    <string name="caps_layout">"Invertir argumentos de consulta de diseño"</string>
+    <string name="caps_sprite">"Consultar mapas de bits de sprites"</string>
+    <string name="caps_inherit">"Según el perfil"</string>
+    <string name="caps_standard">"Tabla estándar"</string>
+    <string name="caps_probe">"Detectar por script (experimental)"</string>
+    <string name="caps_reset">"Restablecer valores del perfil"</string>
 </resources>

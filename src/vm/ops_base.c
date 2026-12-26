@@ -1381,6 +1381,17 @@ static int Opcode_Lfree(Thread_t* t) // 71: p → ok
 	return 0;
 }
 
+// Keep waiting while the panel is active, neither flag is set and both counters are unchanged.
+static int Opcode_PanelWaitTest(Thread_t* t) // 73: active, exitFlag, eventFlag, a, prevA, b, prevB → wait
+{
+	uint32_t prevB = Thread_Pop(t), b = Thread_Pop(t);
+	uint32_t prevA = Thread_Pop(t), a = Thread_Pop(t);
+	uint32_t eventFlag = Thread_Pop(t), exitFlag = Thread_Pop(t);
+	uint32_t active = Thread_Pop(t);
+	Thread_Push(t, active && !exitFlag && !eventFlag && a == prevA && b == prevB);
+	return 0;
+}
+
 // ---- watch mode (debugging aid) --------------------------------------------
 
 /* A script registers memory regions with "75"; while watch mode ("74") is
@@ -2023,6 +2034,7 @@ void Vm_OptableMainInit(void)
 		{0x6f, Opcode_Sprintf, GEN_FIRST, GEN_LAST},
 		{0x70, Opcode_Lalloc, GEN_FIRST, GEN_LAST},
 		{0x71, Opcode_Lfree, GEN_FIRST, GEN_LAST},
+		{0x73, Opcode_PanelWaitTest, GEN_1_667, GEN_1_680},
 		{0x74, Opcode_WatchMode, GEN_FIRST, GEN_LAST},
 		{0x75, Opcode_WatchAdd, GEN_FIRST, GEN_LAST},
 		{0x77, Opcode_ObjectCount, GEN_FIRST, GEN_LAST},

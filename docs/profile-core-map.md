@@ -17,8 +17,10 @@ Upstream `Engine_IsFullHD` requires generation 1.659 and the exact name `1.659.8
 
 `OpenBGI_ProfileName(int)` enumerates upstream built-in supported profile names. It does not report an instance's selected profile or enumerate its external configuration. The probe separately checks the effective `Engine_ProfileAt(instance,index)` and selected `instance->engine.profile`.
 
-The Android bridge validates a manually selected upstream profile through the public built-in name enumeration, then passes `--engine` and the text-encoding/archive-language options to the existing Host startup. An external custom profile can therefore exist in an upstream instance inventory while remaining unavailable through that manual bridge selector; this report does not bypass the check.
+Both cores use the Android analyzer to select a built-in profile for the session. A known match or a manual selection takes precedence. Otherwise, the probe compares up to 32 scripts, prioritizing display compatibility, valid code reads and fewer unimplemented instructions. A complete tie uses built-in order and retains the candidates as `TIED`; `compatible-base` records a fallback, not an exact engine identification. Conflicting or inconclusive evidence still requires a manual choice.
 
-The first mapping preserves upstream's existing named-profile startup. Independent combinations are supported only by the Android offline replay tool; upstream is marked named-profiles-only. No cross-core automatic selection or conversion is installed.
+The upstream bridge checks the selected name against `OpenBGI_ProfileName` before passing `--engine` to the host. Android capability overrides stay local to the Android core.
+
+OpenBGI Android supports independent overrides in [offline replay and per-game settings](profile-replay.md). OpenBGI 1.1 uses named profiles only and ignores Android overrides.
 
 Display/SE tables and setter bounds are host-executed observations. Text, sprite and archive return contracts in the upstream inventory are explicitly source-derived. Device title/body/scene/save/load and CP932/CP950 remain pending per core. The existing Android UI's compatibility scan is sourced from the Android analyzer even when the user later starts upstream.

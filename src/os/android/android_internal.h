@@ -52,6 +52,7 @@ typedef struct AndroidHost
 	/* Immutable once the engine worker starts; shared with the upstream bridge. */
 	char plannedProfile[32], plannedEncoding[16], plannedLanguage[3];
 	int hasLaunchPlan;
+	unsigned specifiedCaps, enabledCaps, displayMask;
 } AndroidHost_t;
 
 extern AndroidHost_t* gAndroidHost; // only the engine thread reads this pointer

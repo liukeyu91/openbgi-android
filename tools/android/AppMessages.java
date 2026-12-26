@@ -107,7 +107,7 @@ final class AppMessages {
 
     static String compatibilityReport(Context context, ProgramCompatibility.Result result) {
         StringBuilder text = new StringBuilder(compatibilitySummary(context, result.status(), result.findings.size()));
-        if (result.candidates.isEmpty()) {
+        if (result.candidates.isEmpty() || !result.profile.isEmpty()) {
             String profile = result.profile.isEmpty() ? context.getString(R.string.compat_profile_unknown) : result.profile;
             text.append("\n\n").append(context.getString(R.string.compat_profile, profile));
         }
@@ -121,7 +121,7 @@ final class AppMessages {
             text.append("\n\n").append(context.getString(R.string.compat_candidates, result.samples,
                 String.join(", ",result.candidates)));
         }
-        if (result.profile.isEmpty() || !result.candidates.isEmpty()) text.append('\n').append(context.getString(R.string.compat_choose_profile));
+        if (result.profile.isEmpty()) text.append('\n').append(context.getString(R.string.compat_choose_profile));
         int shown = 0;
         for (ProgramCompatibility.Finding finding : result.findings.values()) {
             if (shown++ == ProgramCompatibility.MAX_DETAILS) {

@@ -25,14 +25,22 @@ static void Put32(uint8_t* p, uint32_t n)
 	p[2] = (uint8_t)(n >> 16);
 	p[3] = (uint8_t)(n >> 24);
 }
-static int Check(const uint8_t* code, uint32_t size, CompatResult_t* result)
+static int CheckMode(const uint8_t* code, uint32_t size, CompatResult_t* result, int offline)
 {
 	uint8_t file[4096] = {0};
 	if(size > sizeof file - 16) return 0;
 	Put32(file, 16);
 	Put32(file + 4, size);
 	memcpy(file + 16, code, size);
-	return Compat_CheckProgram(file, 16 + size, result);
+	return offline ? Compat_CheckProgramOffline(file, 16 + size, result) : Compat_CheckProgram(file, 16 + size, result);
+}
+static int Check(const uint8_t* code, uint32_t size, CompatResult_t* result)
+{
+	return CheckMode(code, size, result, 0);
+}
+static int CheckOffline(const uint8_t* code, uint32_t size, CompatResult_t* result)
+{
+	return CheckMode(code, size, result, 1);
 }
 int main(void)
 {
@@ -181,6 +189,52 @@ int main(void)
 			result.evidenceCount==COMPAT_MAX_EVIDENCE && result.count==0 && result.total==0 && result.problems==0);
 		CHECK(result.evidence[COMPAT_MAX_EVIDENCE-1].offset==(COMPAT_MAX_EVIDENCE-1)*7+5 &&
 			result.evidence[COMPAT_MAX_EVIDENCE-1].kind==2);
+	}
+	{
+		const uint8_t mixed[] = {0x91,0x09,0x91,0xf6,0x17};
+		CHECK(Compat_Configure(NULL,"1.640",NULL,0));
+		CHECK(Check(mixed,sizeof mixed,&result) && result.total==1 && result.issues[0].opcode==0x9109);
+		CHECK(Compat_Configure(NULL,"1.653",NULL,0));
+		CHECK(Check(mixed,sizeof mixed,&result) && !result.total && !result.problems && result.instructions==3);
+		CHECK(Compat_Configure(NULL,"1.680",NULL,0));
+		CHECK(Check(mixed,sizeof mixed,&result) && !result.total && !result.problems);
+		CHECK(Engine_OverrideOpcode("91:F6",0));
+		Vm_TablesInit();
+		CHECK(Check(mixed,sizeof mixed,&result) && result.total==1 && result.issues[0].opcode==0x91f6);
+	}
+	{
+		/* A009: slot then volume. FD1 uses 78+0 and a local volume.
+		 * Protocol v2 never publishes these extra offline record kinds. */
+		const uint8_t fdShape[] = {0,78,0,0,0x20,4,20,0,8,2,0xa0,9,0x17};
+		const uint8_t otherVolume[] = {0,5,0,78,0xa0,9,0x17};
+		const uint8_t dynamicSlot[] = {4,20,0,8,2,0,78,0xa0,9,0x17};
+		const uint8_t invalidVolume[] = {0,78,1,129,0,0xa0,9,0x17};
+		const uint8_t signedAdd[] = {2,255,255,255,255,0,79,0x20,0,64,0xa0,9,0x17};
+		const uint8_t overflow[] = {2,255,255,255,127,0,1,0x20,0,64,0xa0,9,0x17};
+		uint8_t boundary[] = {1,63,0,0,64,0xa0,9,0x17};
+		CHECK(Compat_Configure(NULL,"1.659",NULL,0)!=NULL);
+		CHECK(Check(fdShape,sizeof fdShape,&result) && !result.evidenceCount && !result.count);
+		CHECK(CheckOffline(fdShape,sizeof fdShape,&result) && result.evidenceCount==1 && result.count==1);
+		CHECK(result.issues[0].kind==5 && result.issues[0].opcode==0xa009 && result.issues[0].offset==10);
+		CHECK(result.evidence[0].kind==4 && result.evidence[0].opcode==0xa009 && result.evidence[0].offset==10 &&
+			result.evidence[0].value==78 && result.evidence[0].aux==64 && result.evidence[0].confidence==1);
+		CHECK(CheckOffline(otherVolume,sizeof otherVolume,&result) && result.evidenceCount==1 && !result.count && result.evidence[0].value==5);
+		CHECK(CheckOffline(dynamicSlot,sizeof dynamicSlot,&result) && !result.evidenceCount && !result.count);
+		CHECK(CheckOffline(invalidVolume,sizeof invalidVolume,&result) && !result.evidenceCount && !result.count);
+		CHECK(CheckOffline(signedAdd,sizeof signedAdd,&result) && !result.evidenceCount && !result.count);
+		CHECK(CheckOffline(overflow,sizeof overflow,&result) && !result.evidenceCount && !result.count);
+		CHECK(CheckOffline(boundary,sizeof boundary,&result) && !result.count && result.evidence[0].value==63);
+		boundary[1]=64;
+		CHECK(CheckOffline(boundary,sizeof boundary,&result) && result.count==1 && result.evidence[0].value==64);
+		boundary[1]=127;
+		CHECK(CheckOffline(boundary,sizeof boundary,&result) && result.count==1 && result.evidence[0].value==127);
+		CHECK(Engine_ApplyCapabilities(CAP_SE,CAP_SE,0) && CheckOffline(fdShape,sizeof fdShape,&result) &&
+			!result.count && result.evidenceCount==1 && result.evidence[0].aux==128);
+		CHECK(CheckOffline(boundary,sizeof boundary,&result) && !result.count);
+		boundary[1]=128;
+		CHECK(CheckOffline(boundary,sizeof boundary,&result) && result.count==1 && result.evidence[0].value==128);
+		CHECK(Compat_Configure(NULL,"1.659.8",NULL,0)!=NULL && CheckOffline(fdShape,sizeof fdShape,&result) &&
+			!result.count && result.evidence[0].aux==128);
 	}
 	OS_Shutdown();
 	if(failures)

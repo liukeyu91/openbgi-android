@@ -13,8 +13,12 @@ import java.util.regex.Pattern;
 final class PatchImport {
     interface Progress{void update(int done,int total);}
     static final class Source{
-        final String format,path,key;final String[] select,exclude;
-        Source(String format,String path,String key,String[] select,String[] exclude){this.format=format;this.path=path;this.key=key;this.select=select;this.exclude=exclude;}
+        final String format,path,key,sha256;final String[] select,exclude;
+        Source(String format,String path,String key,String[] select,String[] exclude){this(format,path,key,select,exclude,"");}
+        Source(String format,String path,String key,String[] select,String[] exclude,String sha256){
+            if(sha256==null||(!sha256.isEmpty()&&!sha256.matches("[0-9a-fA-F]{64}")))throw new IllegalArgumentException("Invalid profile source SHA-256");
+            this.format=format;this.path=path;this.key=key;this.select=select;this.exclude=exclude;this.sha256=sha256.toLowerCase(Locale.ROOT);
+        }
     }
     static final class Profile{
         final String id,engine,encoding,fontFamily;final Source[] sources;
@@ -23,11 +27,14 @@ final class PatchImport {
     }
     static final class Result{
         String profile="",engine="",encoding="",fontFamily="";int resources,preserved,containers,repaired;
+        private final Set<String> unmatchedProfiles=new LinkedHashSet<>();
         void apply(GameSettings settings){
             if(!encoding.isEmpty())settings.chooseEncoding(encoding);
             if(!engine.isEmpty()&&Arrays.asList(EngineProfiles.NAMES).contains(engine))settings.profile=engine;
             if(!fontFamily.isEmpty())settings.fontFamily=fontFamily;
             if(!profile.isEmpty())settings.translationProfile=profile;
+            // Drop an adapter claim proven false by a carrier anchor. Preserve explicit user choices.
+            else if(unmatchedProfiles.contains(settings.translationProfile))settings.translationProfile="";
         }
     }
     private static final class Item{
@@ -78,9 +85,26 @@ final class PatchImport {
         throw new IOException("汉化资源格式不支持");
     }
     private static byte[] header(File file)throws IOException{try(InputStream in=new FileInputStream(file)){byte[] b=new byte[4];int at=0,n;while(at<4&&(n=in.read(b,at,4-at))>0)at+=n;return b;}}
-    /** Bind a completed import to the actual shallow package set without hashing gigabytes at launch. */
+    /** Bind a completed import to the shallow package metadata. V2 is independent of
+     * staging-directory names; neither version promises content authentication. */
     static String packageIdentity(List<File> directories)throws IOException{
-        StringBuilder text=new StringBuilder();
+        return "v2:"+packageIdentityHash(directories,null);
+    }
+    static boolean validPackageIdentity(String identity){return identity.matches("(?:v2:)?[0-9a-f]{64}");}
+    static String legacyPackageIdentity(File directory,File oldLocation)throws IOException{
+        return packageIdentityHash(Collections.singletonList(directory),oldLocation.getCanonicalPath());
+    }
+    static boolean packageIdentityMatches(File directory,Set<String> identities)throws IOException{
+        if(identities.contains(packageIdentity(Collections.singletonList(directory))))return true;
+        boolean legacy=false;for(String identity:identities)if(identity.matches("[0-9a-f]{64}")){legacy=true;break;}
+        if(!legacy)return false;
+        if(identities.contains(legacyPackageIdentity(directory,directory)))return true;
+        // Older SAF imports computed their report inside GameImport.installFiles' temporary sibling.
+        File parent=directory.getAbsoluteFile().getParentFile();
+        return parent!=null&&identities.contains(legacyPackageIdentity(directory,new File(parent,".import-"+directory.getName())));
+    }
+    private static String packageIdentityHash(List<File> directories,String legacyPath)throws IOException{
+        StringBuilder text=new StringBuilder();int layer=0;
         for(File directory:directories){
             File[] files=directory.listFiles();if(files==null || files.length>20000)throw new IOException("汉化资源目录无法读取或过大");
             Arrays.sort(files,Comparator.comparing(File::getName));
@@ -90,16 +114,26 @@ final class PatchImport {
                 if(Files.isSymbolicLink(file.toPath()))throw new IOException("汉化资源不能使用符号链接");
                 byte[] head=header(file);
                 if(!(name.endsWith(".cpk")||name.endsWith(".key")||name.endsWith(".exe")||name.endsWith(".dll")) && !PatchEvb.magic(head))continue;
-                text.append(directory.getCanonicalPath()).append('|').append(name).append('|').append(file.length()).append('|').append(file.lastModified()).append('|');
+                if(legacyPath!=null)text.append(legacyPath).append('|').append(name);
+                else text.append(layer).append('|').append(name.length()).append(':').append(name);
+                text.append('|').append(file.length()).append('|').append(file.lastModified()).append('|');
                 for(byte value:head)text.append(String.format(Locale.ROOT,"%02x",value&255));text.append('\n');
             }
+            layer++;
         }
         try{byte[] hash=MessageDigest.getInstance("SHA-256").digest(text.toString().getBytes(StandardCharsets.UTF_8));StringBuilder out=new StringBuilder();for(byte b:hash)out.append(String.format(Locale.ROOT,"%02x",b&255));return out.toString();}
         catch(NoSuchAlgorithmException error){throw new IOException(error);}
     }
     private static String digest(File file)throws IOException{
-        try{MessageDigest hash=MessageDigest.getInstance("SHA-256");try(InputStream in=new FileInputStream(file)){byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1)hash.update(b,0,n);}StringBuilder s=new StringBuilder();for(byte b:hash.digest())s.append(String.format(Locale.ROOT,"%02x",b&255));return s.toString();}
+        try{MessageDigest hash=MessageDigest.getInstance("SHA-256");try(InputStream in=new FileInputStream(file)){byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1){if(Thread.currentThread().isInterrupted())throw new InterruptedIOException("Hashing cancelled");hash.update(b,0,n);}}StringBuilder s=new StringBuilder();for(byte b:hash.digest())s.append(String.format(Locale.ROOT,"%02x",b&255));return s.toString();}
         catch(NoSuchAlgorithmException e){throw new IOException(e);}
+    }
+    private static boolean matchesAnchors(File game,Profile profile)throws IOException{
+        for(Source source:profile.sources)if(!source.sha256.isEmpty()){
+            File input=lookup(game,source.path);
+            if(input==null||!input.isFile()||!source.sha256.equals(digest(input)))return false;
+        }
+        return true;
     }
     private static void readReport(Path path,Properties properties)throws IOException{
         if(Files.isRegularFile(path)&&Files.size(path)<=4*1024*1024)
@@ -122,7 +156,10 @@ final class PatchImport {
             if(separate)readReport(game.toPath().resolve(".openbgi/translation.properties"),sourceReport);
             progress.update(0,0);Profile chosen=null;Set<String> used=new HashSet<>();
             for(Profile profile:profiles){boolean complete=true;for(Source source:profile.sources){File f=lookup(game,source.path);if(f==null||!f.isFile()){complete=false;break;}if(!source.key.isEmpty()&&lookup(game,source.key)==null){complete=false;break;}}
-                if(complete){chosen=profile;break;}}
+                if(complete){
+                    if(matchesAnchors(game,profile)){chosen=profile;break;}
+                    result.unmatchedProfiles.add(profile.id); // A filename alone cannot prove this adapter.
+                }}
             List<Job> jobs=new ArrayList<>();
             if(chosen!=null){result.profile=chosen.id;result.engine=chosen.engine;result.encoding=chosen.encoding;result.fontFamily=chosen.fontFamily;
                 for(Source source:chosen.sources){
@@ -193,6 +230,9 @@ final class PatchImport {
                     if(privateFile)repairs.add(lower);
                 }
             }
+            // The carrier could have changed while expanding a sizeable pack. Do not publish
+            // an anchored runtime profile unless it still matches the verified input.
+            if(chosen!=null&&!matchesAnchors(game,chosen))throw new IOException("Profile source SHA-256 changed during import");
             // Replace only our recorded, unmodified outputs or an exact old
             // compression envelope. Keep rollback copies until publication.
             for(Map.Entry<String,Path> entry:staged.entrySet()){
@@ -205,6 +245,7 @@ final class PatchImport {
             result.resources=staged.size();result.containers=packs.size();
             record.setProperty("profile",result.profile);record.setProperty("encoding",result.encoding);record.setProperty("engine",result.engine);
             record.setProperty("fontFamily",result.fontFamily);
+            if(!result.unmatchedProfiles.isEmpty())record.setProperty("unmatchedProfiles",String.join(",",result.unmatchedProfiles));
             record.setProperty("packageIdentity",packageIdentity(Collections.singletonList(game)));
             record.setProperty("expanded",Integer.toString(result.resources));record.setProperty("preserved",Integer.toString(result.preserved));
             record.setProperty("repaired",Integer.toString(result.repaired));

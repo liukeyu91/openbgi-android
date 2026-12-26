@@ -28,6 +28,8 @@ EVB 的 aPLib 载荷需要单独的 Python 环境。在该环境安装 `aplib==0
 
 转换仅输出资源，Windows DLL 逻辑和未知字符映射需另行适配。格式参考见 [EVB](https://github.com/mos9527/evbunpack/tree/ee7b647acf2a46617b0c448dfa83d63132ea917b)与 [Crypto++ EAX](https://github.com/weidai11/cryptopp/blob/master/eax.cpp)。
 
+可选的来源字段 `sha256` 为已验证载体本身的 64 位十六进制 SHA-256。带锚配置仅在对应文件内容匹配时启用：Android 不匹配时继续尝试通用资源导入，但不自动套用该配置的编码、引擎或字体；Python 显式指定此配置时不匹配会拒绝计划/转换。摘要只在导入或转换计划阶段核验，不在每次游戏启动时扫完整载体。未配置 SHA-256 的旧配置保留原行为。
+
 ```sh
 python -m unittest discover -s tools/translation_compat/tests -v
 ```

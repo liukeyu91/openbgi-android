@@ -9,32 +9,40 @@ import java.util.*;
 
 /** Immutable, read-only launch decision. Callers own persistence and ResourceLayers. */
 final class LaunchPlan {
-    static final String SCHEMA="openbgi-launch-plan-v1";
+    static final String SCHEMA="openbgi-launch-plan-v2";
     private static final String PATCH_MESSAGE="检测到尚未准备的汉化包，请先处理汉化补丁；若要运行原版，请选择独立的原版资源目录";
     final String core,profile,selectionSource,encoding,archiveLanguage,bootSha256,identity;
 
-    private LaunchPlan(String core,String profile,String source,String encoding,String language,String boot,String identity){
+    final int specifiedCaps,enabledCaps,displayMask;
+    private final ProgramCompatibility.DisplayHint hint;
+    private LaunchPlan(String core,String profile,String source,String encoding,String language,String boot,String identity,
+                       int specified,int enabled,ProgramCompatibility.DisplayHint hint){
         this.core=core;this.profile=profile;selectionSource=source;this.encoding=encoding;
         archiveLanguage=language;bootSha256=boot;this.identity=identity;
+        specifiedCaps=specified;enabledCaps=enabled;this.hint=hint;displayMask=hint==null?0:hint.mask;
+    }
+    private static boolean automatic(String source){
+        return "game-match".equals(source) || "script-probe".equals(source) || "compatible-base".equals(source);
     }
     static LaunchPlan prepare(ResourceLayers layers,GameSettings settings,boolean upstream,ProgramCompatibility.Analyzer analyzer)throws IOException{
         Snapshot before=snapshot(layers,settings,upstream);
         String profile,source;
         if(!"auto".equals(settings.profile)){
             profile=manual(layers,settings.profile,upstream,analyzer);source="manual";
-        }else if(upstream){throw new IOException("此核心尚未提供可验证的自动档案决定，请为 OpenBGI 1.1 明确选择手动档案，避免回退默认版本");}
-        else{
+        }else{
             ProgramCompatibility.Result result=ProgramCompatibility.resolveForLaunch(layers,settings.profile,analyzer);
             if(result.profile==null || result.profile.isEmpty() ||
-                !(result.selectionSource.equals("game-match") || result.outcome==ProgramCompatibility.ProbeOutcome.UNIQUE))
+                !automatic(result.selectionSource))
                 throw new IOException("引擎证据不足或候选冲突/并列，请手动选择引擎版本（"+result.outcome+"）");
             profile=result.profile;source=result.selectionSource;
             if(profile.equals("auto") || !Arrays.asList(EngineProfiles.NAMES).contains(profile))
                 throw new IOException("引擎证据不足，请手动选择有效的引擎版本");
         }
+        ProgramCompatibility.DisplayHint hint=!upstream && settings.capabilities[0]==3
+            ?ProgramCompatibility.displayHint(layers,settings,analyzer,null):null;
         Snapshot after=snapshot(layers,settings,upstream);
         if(!before.identity.equals(after.identity))throw new IOException("准备期间资源已变化，请重新准备启动");
-        return after.plan(upstream,profile,source);
+        return after.plan(upstream,profile,source,hint);
     }
     private static String manual(ResourceLayers layers,String requested,boolean upstream,ProgramCompatibility.Analyzer analyzer)throws IOException{
         if(requested==null || requested.equals("auto") || !Arrays.asList(EngineProfiles.NAMES).contains(requested))
@@ -51,6 +59,11 @@ final class LaunchPlan {
         p.setProperty("profile",profile);p.setProperty("selectionSource",selectionSource);
         p.setProperty("encoding",encoding);p.setProperty("archiveLanguage",archiveLanguage);
         p.setProperty("bootSha256",bootSha256);p.setProperty("identity",identity);
+        p.setProperty("specifiedCaps",Integer.toString(specifiedCaps));
+        p.setProperty("enabledCaps",Integer.toString(enabledCaps));
+        p.setProperty("displayMask",Integer.toString(displayMask));
+        p.setProperty("displaySha256",hint==null?"":hint.sha256);
+        p.setProperty("displayOffset",hint==null?"":Integer.toString(hint.offset));
         p.setProperty("decisionSha256",decision(p));return p;
     }
     /** Recheck resources without probing/analyzing programs again. Properties are local state, not a signature. */
@@ -60,10 +73,19 @@ final class LaunchPlan {
         String profile=saved.getProperty("profile",""),source=saved.getProperty("selectionSource","");
         if(!"auto".equals(settings.profile)){
             if(!manual(layers,settings.profile,upstream,analyzer).equals(profile) || !source.equals("manual"))throw stale();
-        }else if(upstream){throw stale();}
-        else if(profile.equals("auto") || !Arrays.asList(EngineProfiles.NAMES).contains(profile) ||
-            !(source.equals("game-match") || source.equals("script-probe")))throw stale();
-        LaunchPlan current=snapshot(layers,settings,upstream).plan(upstream,profile,source);
+        }else if(profile.equals("auto") || !Arrays.asList(EngineProfiles.NAMES).contains(profile) ||
+            !automatic(source))throw stale();
+        ProgramCompatibility.DisplayHint hint=null;
+        if(!"0".equals(saved.getProperty("displayMask"))){
+            if(upstream || settings.capabilities[0]!=3)throw stale();
+            try{
+                int mask=Integer.parseInt(saved.getProperty("displayMask")),offset=Integer.parseInt(saved.getProperty("displayOffset"));
+                if(mask<256 || mask>65535 || offset<0)throw stale();
+                hint=new ProgramCompatibility.DisplayHint(saved.getProperty("displaySha256"),offset,mask);
+            }catch(NumberFormatException bad){throw stale();}
+            ProgramCompatibility.displayHint(layers,settings,null,hint);
+        }
+        LaunchPlan current=snapshot(layers,settings,upstream).plan(upstream,profile,source,hint);
         Properties expected=current.properties();
         for(String key:expected.stringPropertyNames())if(!expected.getProperty(key).equals(saved.getProperty(key)))throw stale();
         return current;
@@ -71,13 +93,17 @@ final class LaunchPlan {
     private static IOException stale(){return new IOException("启动计划与当前资源或设置不符，请重新准备启动");}
     private static String decision(Properties p){
         StringBuilder text=new StringBuilder();
-        for(String key:new String[]{"schema","core","profile","selectionSource","encoding","archiveLanguage","bootSha256","identity"})
+        for(String key:new String[]{"schema","core","profile","selectionSource","encoding","archiveLanguage","bootSha256","identity",
+            "specifiedCaps","enabledCaps","displayMask","displaySha256","displayOffset"})
             field(text,key,p.getProperty(key,""));
         return hash(text.toString().getBytes(StandardCharsets.UTF_8));
     }
     private static final class Snapshot {
         String encoding,language,boot,identity;
-        LaunchPlan plan(boolean upstream,String profile,String source){return new LaunchPlan(upstream?"openbgi-upstream-1.1":"openbgi-android/static",profile,source,encoding,language,boot,identity);}
+        int specified,enabled;
+        LaunchPlan plan(boolean upstream,String profile,String source,ProgramCompatibility.DisplayHint hint){
+            return new LaunchPlan(upstream?"openbgi-upstream-1.1":"openbgi-android/static",profile,source,encoding,language,boot,identity,specified,enabled,hint);
+        }
     }
     private static Snapshot snapshot(ResourceLayers layers,GameSettings s,boolean upstream)throws IOException{
         if(!s.encodingReady() || !Arrays.asList("sjis","gbk","utf8","big5").contains(s.encoding))
@@ -93,6 +119,12 @@ final class LaunchPlan {
         field(text,"inventory",CompatibilityCache.inventory(layers));
         field(text,"config",CompatibilityCache.config(ProgramCompatibility.table(layers.game,layers.base)));
         field(text,"boot",result.boot);field(text,"encoding",s.encoding);field(text,"profile",s.profile);
+        if(!upstream)for(int i=0;i<s.capabilities.length;i++){
+            int choice=s.capabilities[i];
+            field(text,GameSettings.AXES[i],Integer.toString(choice));
+            if(choice==1 || choice==2)result.specified|=1<<i;
+            if(choice==2)result.enabled|=1<<i;
+        }
         field(text,"archiveLanguage",s.archiveLanguage);field(text,"resolvedLanguage",result.language);
         field(text,"encodingMode",Boolean.toString(s.automaticEncoding));field(text,"encodingDetection",s.encodingDetection);
         field(text,"encodingVersion",Integer.toString(s.encodingDetectorVersion));
@@ -167,7 +199,8 @@ final class LaunchPlan {
                 boolean imported=count(p,"expanded")+count(p,"preserved")+count(p,"repaired")+count(p,"resources")>0
                     && importedResourcesVisible(p,layers);
                 prepared|=imported;
-                if(imported)importedPackageIdentities.add(p.getProperty("packageIdentity",""));
+                String importedIdentity=p.getProperty("packageIdentity","");
+                if(imported&&PatchImport.validPackageIdentity(importedIdentity))importedPackageIdentities.add(importedIdentity);
                 field(identity,"report",hash(bytes));
             }else field(identity,"report","absent");
             File[] files=dir.listFiles();if(files==null || files.length>20000)throw new IOException("汉化包目录无法读取或超出检查范围");
@@ -185,7 +218,7 @@ final class LaunchPlan {
                 if(PatchEvb.magic(head))known=true;
                 // An EXE may contain a real embedded bundle rather than an EVB header.
                 // The existing bounded PE scanner validates candidates; it never loads code.
-                if(name.endsWith(".exe") && !prepared){
+                if(name.endsWith(".exe") && importedPackageIdentities.isEmpty()){
                     try(PatchEvb embedded=PatchEvb.embedded(file)){if(embedded!=null)known=true;}
                 }
                 if(name.endsWith(".cpk")){
@@ -196,7 +229,9 @@ final class LaunchPlan {
             }
         }
         if(unsupported)throw new IOException(PATCH_MESSAGE+"（不支持的配套密钥格式 unsupported key）");
-        if(known && (!prepared || !importedPackageIdentities.contains(PatchImport.packageIdentity(Collections.singletonList(layers.base)))))
+        // A previously bound EXE-only import must still match even when its PE scanner
+        // was skipped, or the carrier was removed. Unbound legacy reports get the normal scan.
+        if((known || !importedPackageIdentities.isEmpty()) && (!prepared || !PatchImport.packageIdentityMatches(layers.base,importedPackageIdentities)))
             throw new IOException(PATCH_MESSAGE+"（导入报告缺失或资源包已变化，请重新处理）");
     }
 }

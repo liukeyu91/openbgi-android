@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "id": "making-fd01-evb-resources",
+  "description": "FD Vol.01 (PE 1.647) embedded EVB resource layer; 1.659.8 compatibility fallback and GBK text.",
+  "runtime": {
+    "engine": "1.659.8",
+    "text_encoding": "gbk",
+    "font_family": "Noto Sans CJK SC"
+  },
+  "sources": [
+    {
+      "format": "evb-pe",
+      "path": "MakingLovers_FD01_CHS.exe",
+      "sha256": "d6d8893e51da2524354e19d6423cfec3061d2168412fc80d245556dd53c52d3a",
+      "select": [
+        "*"
+      ]
+    }
+  ]
+}

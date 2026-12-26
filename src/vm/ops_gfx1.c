@@ -1521,4 +1521,8 @@ void Vm_Optable91Init(void)
 		{0xDB, Opcode_Gfx1_KnobDragHandle, GEN_1_588, GEN_LAST},
 	};
 	Vm_FillTable(vm_optable_91, OPFAM_91, ops, BGI_COUNTOF(ops));
+	// Mixed builds retain the single-slot release alongside 91 09.
+	if(gEngine->gen >= GEN_1_653 && gEngine->gen <= GEN_1_680 &&
+		!vm_optable_91[0xF6] && Engine_OpcodeOverride(OPFAM_91, 0xF6) < 0)
+		vm_optable_91[0xF6] = Opcode_Gfx1_VideoTextureSlotOp;
 }

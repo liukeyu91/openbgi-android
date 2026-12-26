@@ -267,7 +267,7 @@ static void TestSound(const EngineProfile_t* profile)
     CHECK(Wm_Shutdown() == 0);
 }
 
-static void RunProfile(EngineProfile_t* profile)
+static void RunProfile(const EngineProfile_t* profile)
 {
     printf("caps %s display=%d metrics=%d reverse=%d sprite=%d se=%d\n", profile->name,
         profile->screenModes, profile->richTextMetrics, profile->textLayoutQueryReversed,
@@ -299,6 +299,26 @@ int main(void)
     setenv("BGI_MSGBOX_STDERR", "1", 1);
     OS_Init();
     Engine_ResetGames();
+    CHECK(Engine_SelectProfile("1.616"));
+    const EngineProfile_t* legacy = gEngine;
+    CHECK(Engine_ApplyCapabilities(0, 0, 0x180) && gEngine == legacy);
+    CHECK(Engine_SelectProfile("1.659"));
+    const EngineProfile_t* baseProfile = gEngine;
+    CHECK(!Engine_ApplyCapabilities(32, 0, 0));
+    CHECK(!Engine_ApplyCapabilities(0, CAP_SE, 0));
+    CHECK(!Engine_ApplyCapabilities(CAP_DISPLAY, 0, 0x180));
+    CHECK(!Engine_ApplyCapabilities(0, 0, 0x10000));
+    CHECK(!Engine_ApplyCapabilities(0, 0, 0x80));
+    CHECK(Engine_ApplyCapabilities(0, 0, 0) && gEngine == baseProfile);
+    CHECK(Engine_ApplyCapabilities(0, 0, 0x180));
+    CHECK(gEngine->screenModes == 16 && !gEngine->seSlots && !gEngine->richTextMetrics &&
+        !gEngine->textLayoutQueryReversed && !gEngine->spriteBitmapQuery);
+    CHECK(gEngine->bootCode == baseProfile->bootCode && gEngine->bootData == baseProfile->bootData &&
+        gEngine->tagShift == baseProfile->tagShift && gEngine->gen == baseProfile->gen);
+    RunProfile(gEngine);
+    CHECK(Engine_SelectProfile("1.659") && gEngine == baseProfile && !gEngine->screenModes);
+    CHECK(Engine_ApplyCapabilities(CAP_SE | CAP_LAYOUT, CAP_SE, 0x100));
+    CHECK(gEngine->screenModes == 16 && gEngine->seSlots == 128 && !gEngine->textLayoutQueryReversed);
     for(size_t base = 0; base < BGI_COUNTOF(names); ++base)
     {
         EngineProfile_t original;
@@ -306,23 +326,17 @@ int main(void)
         original = *gEngine;
         for(int axis = 0; axis < 6; ++axis)
         {
-            EngineProfile_t profile = original;
+            unsigned mask = axis ? 1u << (axis - 1) : 0;
             /* Ordinary: enable exactly one axis. HD: preserve all the other
              * built-in capabilities and disable exactly one axis. */
-            if(!base)
-            {
-                profile.screenModes = 0;
-                profile.seSlots = 0;
-                profile.richTextMetrics = 0;
-                profile.textLayoutQueryReversed = 0;
-                profile.spriteBitmapQuery = 0;
-            }
-            if(axis == 1) profile.screenModes = base ? 0 : 16;
-            if(axis == 2) profile.richTextMetrics = base ? 0 : 1;
-            if(axis == 3) profile.textLayoutQueryReversed = base ? 0 : 1;
-            if(axis == 4) profile.spriteBitmapQuery = base ? 0 : 1;
-            if(axis == 5) profile.seSlots = base ? 0 : 128;
-            RunProfile(&profile);
+            CHECK(Engine_SelectProfile(names[base]));
+            CHECK(Engine_ApplyCapabilities(mask, base ? 0 : mask, 0));
+            CHECK(gEngine->screenModes == (axis == 1 ? (base ? 0 : 16) : original.screenModes));
+            CHECK(gEngine->seSlots == (axis == 2 ? (base ? 0 : 128) : original.seSlots));
+            CHECK(gEngine->richTextMetrics == (axis == 3 ? !base : original.richTextMetrics));
+            CHECK(gEngine->textLayoutQueryReversed == (axis == 4 ? !base : original.textLayoutQueryReversed));
+            CHECK(gEngine->spriteBitmapQuery == (axis == 5 ? !base : original.spriteBitmapQuery));
+            RunProfile(gEngine);
             gEngine = previous;
         }
         RunProfile(&original); /* also preserve the built-in all-capability contract */

@@ -44,6 +44,31 @@ final class SettingsDialog {
         row.addView(label,new LinearLayout.LayoutParams(0,-2,1));
         Switch s=new Switch(a);s.setChecked(checked);s.setContentDescription(title);s.setShowText(false);int[][] states={{android.R.attr.state_checked},{}};s.setThumbTintList(new ColorStateList(states,new int[]{Ui.ACCENT,0xff9297a2}));s.setTrackTintList(new ColorStateList(states,new int[]{0xffa8b8ff,Ui.LINE}));row.addView(s);row.setOnClickListener(v->s.setChecked(!s.isChecked()));parent.addView(row);return s;
     }
+    private static Choice[] capabilities(Activity a,LinearLayout parent,GameSettings settings){
+        LinearLayout panel=Ui.column(a);
+        String title=a.getString(R.string.caps_title);
+        Button expand=Ui.button(a,title,false,()->panel.setVisibility(panel.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE));
+        parent.addView(expand,new LinearLayout.LayoutParams(-1,-2));
+        parent.addView(panel);panel.setVisibility(View.GONE);
+        int[] labels={R.string.caps_display,R.string.caps_sound,R.string.caps_metrics,R.string.caps_layout,R.string.caps_sprite};
+        Choice[] choices=new Choice[labels.length];
+        String inherit=a.getString(R.string.caps_inherit);
+        String[] toggle={inherit,a.getString(R.string.no),a.getString(R.string.yes)};
+        Runnable update=()->{
+            int count=0;
+            for(Choice choice:choices)if(choice.selected!=0)count++;
+            expand.setText(count==0?title:title+" · "+count);
+        };
+        for(int i=0;i<labels.length;i++){
+            String[] options=i==0?new String[]{inherit,a.getString(R.string.caps_standard),"16",a.getString(R.string.caps_probe)}:
+                i==1?new String[]{inherit,"64","128"}:toggle;
+            choices[i]=choose(a,panel,a.getString(labels[i]),options,settings.capabilities[i]);
+            choices[i].changed=update;
+        }
+        panel.addView(Ui.button(a,a.getString(R.string.caps_reset),false,()->{for(Choice choice:choices)choice.select(0);}));
+        update.run();
+        return choices;
+    }
     static void show(Activity a,File game,String name,Runnable saved){
         final GameSettings settings;final ResourceLayers layers;final File resources;try{
             File dir=DirectGame.resources(game);
@@ -82,6 +107,7 @@ final class SettingsDialog {
         };
         Button probe=Ui.button(a,a.getString(R.string.encoding_preview),false,()->EncodingPreview.show(a,game,resources,selectedLanguage.get(),value->encoding.select(Arrays.asList(enc).indexOf(value))));LinearLayout.LayoutParams probeParams=new LinearLayout.LayoutParams(-1,Ui.dp(a,46));probeParams.setMargins(Ui.dp(a,12),Ui.dp(a,4),Ui.dp(a,12),Ui.dp(a,12));text.addView(probe,probeParams);
         String[] profiles=EngineProfiles.NAMES.clone();profiles[0]=a.getString(R.string.auto_detect);Choice profile=choose(a,text,a.getString(R.string.engine_version),profiles,Arrays.asList(EngineProfiles.NAMES).indexOf(settings.profile));
+        Choice[] caps=capabilities(a,text,settings);
         ArrayList<String> fontNames=new ArrayList<>(Arrays.asList("","Noto Sans CJK SC","Noto Serif CJK SC","Noto Sans CJK TC","Noto Serif CJK TC","Noto Sans CJK JP","Noto Serif CJK JP"));
         if(!fontNames.contains(settings.fontFamily))fontNames.add(settings.fontFamily);
         String[] fontLabels=fontNames.toArray(new String[0]);fontLabels[0]=a.getString(R.string.game_default);
@@ -103,6 +129,7 @@ final class SettingsDialog {
             }
             GameEncoding.applyArchiveLanguage(layers,settings);
             settings.fontFamily=fontNames.get(font.selected);
+            for(int i=0;i<caps.length;i++)settings.capabilities[i]=caps[i].selected;
             settings.saveKey=selectedKey(save,false,settings.saveKey);settings.loadKey=selectedKey(load,false,settings.loadKey);settings.backlogKey=selectedKey(backlog,true,settings.backlogKey);settings.menuKey=selectedKey(menu,false,settings.menuKey);
             settings.skipKey=selectedKey(skip,false,settings.skipKey);
             try{settings.save(game);dialog.dismiss();saved.run();}catch(IOException error){Toast.makeText(a,error.getMessage(),Toast.LENGTH_LONG).show();}

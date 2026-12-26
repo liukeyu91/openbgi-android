@@ -303,4 +303,14 @@
     <string name="compat_candidates">"스크립트 %1$d개로 추정한 후보 (OpenBGI Android, 미확인)\n%2$s"</string>
     <string name="compat_preferred">"인수 기준 우선 후보: %1$s"</string>
     <string name="compat_mode_mismatch">"이 버전에서 지원하지 않는 화면 모드를 사용할 수 있습니다"</string>
+    <string name="caps_title">"OpenBGI Android · 고급 설정"</string>
+    <string name="caps_display">"화면 모드"</string>
+    <string name="caps_sound">"효과음 슬롯"</string>
+    <string name="caps_metrics">"서식 있는 텍스트 측정값 반환"</string>
+    <string name="caps_layout">"레이아웃 쿼리 인수 순서 반전"</string>
+    <string name="caps_sprite">"스프라이트 비트맵 조회"</string>
+    <string name="caps_inherit">"프로필 설정 사용"</string>
+    <string name="caps_standard">"표준 모드 표"</string>
+    <string name="caps_probe">"스크립트에서 감지 (실험적)"</string>
+    <string name="caps_reset">"프로필 기본값으로 복원"</string>
 </resources>

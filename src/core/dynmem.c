@@ -39,7 +39,7 @@ typedef struct DynPool
 {
 	uint32_t count, bits, maxSize, firstTag; // slots; offset bits per slot; largest block, bytes; first tag
 	uint8_t** blocks;                        // the slots, NULL when free (made on first use)
-	uint32_t* sizes;                         // requested allocation sizes for 1.680 scalar operations
+	uint32_t* sizes;                         // requested allocation sizes for checked accesses
 } DynPool_t;
 static DynPool_t gDynPools[5] = {
 	{0x10000, 12, 0x1000, 0x10, NULL, NULL},
@@ -115,8 +115,7 @@ static void DynPool_Ensure(DynPool_t* p)
 	if(!p->blocks)
 	{
 		p->blocks = (uint8_t**)BGI_Calloc(p->count * sizeof(uint8_t*));
-		if(gEngine->gen == GEN_1_680)
-			p->sizes = (uint32_t*)BGI_Calloc(p->count * sizeof(uint32_t));
+		p->sizes = (uint32_t*)BGI_Calloc(p->count * sizeof(uint32_t));
 	}
 }
 
@@ -176,8 +175,7 @@ uint32_t GAlloc(uint32_t size)
 				{
 					uint32_t slot = (uint32_t)j;
 					p->blocks[j] = (uint8_t*)BGI_Calloc(size ? size : 1);
-					if(p->sizes)
-						p->sizes[j] = size ? size : 1;
+					p->sizes[j] = size ? size : 1;
 					return ((p->firstTag + (slot >> (shift - p->bits))) << shift) |
 						((slot & ((1u << (shift - p->bits)) - 1u)) << p->bits);
 				}
@@ -281,7 +279,7 @@ void* PopPtr(Thread_t* t)
 }
 
 /* A sized scalar access in 1.680 must fit its area or allocated pool slot. */
-uint8_t* ResolveScalar680(uint32_t ptr, Thread_t* t, uint32_t width)
+uint8_t* ResolveSpan(uint32_t ptr, Thread_t* t, uint32_t width)
 {
 	uint32_t tag = ptr >> VM_TAG_SHIFT;
 	uint32_t off = ptr & VM_OFFSET_MASK;
@@ -305,8 +303,16 @@ uint8_t* ResolveScalar680(uint32_t ptr, Thread_t* t, uint32_t width)
 		}
 	}
 	if(!ptr || off >= limit || width > limit - off)
-		ScriptError("Scalar reference lies outside its memory area", t);
+		return NULL;
 	return (uint8_t*)ResolvePtr(ptr, t);
+}
+
+uint8_t* ResolveScalar680(uint32_t ptr, Thread_t* t, uint32_t width)
+{
+	uint8_t* p = ResolveSpan(ptr, t, width);
+	if(!p)
+		ScriptError("Scalar reference lies outside its memory area", t);
+	return p;
 }
 
 // resolve the n tagged pointers of in[] into out[] (the string lists of "80 38", "80 F2", "80 F4", "80 F5")

@@ -2805,6 +2805,35 @@ static int Opcode_Gfx0_BmpSavePicture(Thread_t* t) // 90 C5 (1.553 on): path, fo
 	return 0;
 }
 
+// 90 CE: dst, outSize, bitmap, format, quality -> status
+static int Opcode_Gfx0_EncodePicture(Thread_t* t)
+{
+	int quality = (int)Thread_Pop(t);
+	uint32_t format = Thread_Pop(t);
+	int slot = (int)Thread_Pop(t);
+	uint8_t* length = ResolveSpan(Thread_Pop(t), t, 4);
+	uint32_t dst = Thread_Pop(t), written = 0;
+	uint8_t* file = NULL;
+	size_t size = 0;
+	int status = length ? BmpOp_EncodePicture(slot, format, quality, &file, &size) : (int)0x80000005u;
+	if(!status)
+	{
+		uint8_t* out = ResolveSpan(dst, t, (uint32_t)size);
+		if(out)
+		{
+			memcpy(out, file, size);
+			written = (uint32_t)size;
+		}
+		else
+			status = (int)0x80000005u;
+	}
+	BGI_Free(file);
+	if(length)
+		memcpy(length, &written, 4);
+	Thread_Push(t, (uint32_t)status);
+	return 0;
+}
+
 // -------------------------------------------------------------------------
 // 90 CC, 90 CD : tone curves (1.616 on; src/gfx/tonecurve.c)
 // -------------------------------------------------------------------------
@@ -3329,6 +3358,7 @@ void Vm_Optable90Init(void)
 		{0xC3, Opcode_Gfx0_HalfSize, GEN_1_599, GEN_LAST},
 		{0xC4, Opcode_Gfx0_BmpLoadPicture, GEN_1_553, GEN_LAST},
 		{0xC5, Opcode_Gfx0_BmpSavePicture, GEN_1_553, GEN_LAST},
+		{0xCE, Opcode_Gfx0_EncodePicture, GEN_1_636, GEN_LAST},
 		{0xCA, Opcode_Gfx0_FitBicubic, GEN_1_616, GEN_LAST},
 		{0xCC, Opcode_Gfx0_ToneCurveRegister, GEN_1_616, GEN_LAST},
 		{0xCD, Opcode_Gfx0_ToneCurveApply, GEN_1_616, GEN_LAST},

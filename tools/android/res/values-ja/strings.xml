@@ -303,4 +303,14 @@
     <string name="compat_candidates">"%1$d 本のスクリプトから推定した候補（OpenBGI Android、未確認）\n%2$s"</string>
     <string name="compat_preferred">"引数から推定した優先候補：%1$s"</string>
     <string name="compat_mode_mismatch">"このバージョンで使えない画面モードが指定される可能性があります"</string>
+    <string name="caps_title">"OpenBGI Android · 詳細設定"</string>
+    <string name="caps_display">"画面モード"</string>
+    <string name="caps_sound">"効果音スロット数"</string>
+    <string name="caps_metrics">"リッチテキストの計測値を返す"</string>
+    <string name="caps_layout">"レイアウト取得の引数を反転"</string>
+    <string name="caps_sprite">"立ち絵のビットマップを取得"</string>
+    <string name="caps_inherit">"プロファイルに従う"</string>
+    <string name="caps_standard">"標準テーブル"</string>
+    <string name="caps_probe">"スクリプトから検出（試験版）"</string>
+    <string name="caps_reset">"プロファイルの既定値に戻す"</string>
 </resources>

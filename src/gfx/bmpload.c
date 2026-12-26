@@ -361,13 +361,15 @@ int BmpOp_LoadPicture(int slot, const char* path, int mode)
  * format above 4, 0x80000005 not written (GIF and TIFF, 2 and 3, have no
  * encoder here; a quality outside 0 .. 100; a pixel format that is not
  * a picture; the file could not be written). */
-int BmpOp_SavePicture(int slot, const char* path, uint32_t format, int quality)
+int BmpOp_EncodePicture(int slot, uint32_t format, int quality, uint8_t** out, size_t* length)
 {
 	Bmp_t b;
 	uint8_t* bgrx;
 	uint8_t* file = NULL;
 	size_t pitch, size = 0;
-	int x, y, ok = 0;
+	int x, y;
+	*out = NULL;
+	*length = 0;
 	if(!BmpMgr_GetInfo(gBmpMgr, &b, slot) || !b.pixels || b.w <= 0 || b.h <= 0)
 		return (int)0x80000003u;
 	if(format > 4)
@@ -404,7 +406,25 @@ int BmpOp_SavePicture(int slot, const char* path, uint32_t format, int quality)
 	else
 		file = Png_Encode24(bgrx, (uint32_t)b.w, (uint32_t)b.h, pitch, &size);
 	BGI_Free(bgrx);
-	if(file && path)
+	if(!file || size > UINT32_MAX)
+	{
+		BGI_Free(file);
+		return (int)0x80000005u;
+	}
+	*out = file;
+	*length = size;
+	return 0;
+}
+
+int BmpOp_SavePicture(int slot, const char* path, uint32_t format, int quality)
+{
+	uint8_t* file;
+	size_t size;
+	int ok = 0;
+	int status = BmpOp_EncodePicture(slot, format, quality, &file, &size);
+	if(status)
+		return status;
+	if(path)
 	{
 		OsFile_t* f = OS_FileCreate(path);
 		if(f)

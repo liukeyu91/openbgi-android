@@ -303,4 +303,14 @@
     <string name="compat_candidates">"Mögliche Profile aus %1$d Skripten (OpenBGI Android, unbestätigt)\n%2$s"</string>
     <string name="compat_preferred">"Nach Skriptparametern zuerst versuchen: %1$s"</string>
     <string name="compat_mode_mismatch">"Ein Anzeigemodus wird möglicherweise nicht unterstützt"</string>
+    <string name="caps_title">"OpenBGI Android · Erweitert"</string>
+    <string name="caps_display">"Anzeigemodi"</string>
+    <string name="caps_sound">"Soundeffekt-Slots"</string>
+    <string name="caps_metrics">"Rich-Text-Metriken zurückgeben"</string>
+    <string name="caps_layout">"Argumente der Layoutabfrage umkehren"</string>
+    <string name="caps_sprite">"Sprite-Bitmaps abfragen"</string>
+    <string name="caps_inherit">"Profil verwenden"</string>
+    <string name="caps_standard">"Standardtabelle"</string>
+    <string name="caps_probe">"Aus Skripten erkennen (experimentell)"</string>
+    <string name="caps_reset">"Profilvorgaben wiederherstellen"</string>
 </resources>

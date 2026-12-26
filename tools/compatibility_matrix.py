@@ -55,7 +55,7 @@ def structurally_complete(programs):
     return bool(programs) and all(
         p['analyzable'] and p['instructions'] > 0 and not p['problems'] and
         p['issueTotal'] == len(p['issues']) and
-        all(i['kind'] in (1, 3, 4) for i in p['issues']) for p in programs)
+        all(i['kind'] in (1, 3, 4, 5) for i in p['issues']) for p in programs)
 
 
 def validate_replay(report):
@@ -123,9 +123,9 @@ def validate_replay(report):
                 raise ValueError(pname + ' totals must cover retained issues/evidence')
             for issue in issues:
                 object_value(issue, pname + '.issues entry')
-                kind = count(required(issue, 'kind', pname + '.issues entry'), pname + '.issues.kind', 4)
+                kind = count(required(issue, 'kind', pname + '.issues entry'), pname + '.issues.kind', 5)
                 if kind < 1:
-                    raise ValueError(pname + '.issues.kind must be 1..4')
+                    raise ValueError(pname + '.issues.kind must be 1..5')
                 for key in ('opcode', 'offset'):
                     count(required(issue, key, pname + '.issues entry'), pname + '.issues.' + key, 0xffffffff)
         complete = structurally_complete(programs)
@@ -203,7 +203,7 @@ def markdown(data):
              '| Edition | Language | Core | Static | Title / body / scene | Existing save / load | New save / load | Completion |',
              '|---|---|---|---|---|---|---|---|']
     for row in data['rows']:
-        status = ', '.join(x['profile'] + (' + overrides' if x['overrides'] else '') + ': ' + x['staticStatus'] for x in row['staticReplays']) or 'not observed'
+        status = ', '.join(x['profile'] + (' + ' + ', '.join(f'{key}={value}' for key, value in sorted(x['overrides'].items())) if x['overrides'] else '') + ': ' + x['staticStatus'] for x in row['staticReplays']) or 'not observed'
         safe = lambda value: str(value).replace('|', '\\|').replace('\n', ' ')
         lines.append('| ' + ' | '.join(map(safe, (row['edition'], row['languageResources'], row['core'], status,
                                                    'pending', 'pending', 'pending', 'pending'))) + ' |')

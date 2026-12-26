@@ -28,6 +28,115 @@
 #include "bgi/strutil.h"
 #include "bgi/sysobj.h"
 #include "bgi/sysobj/database.h"
+#include "bgi/sysobj/dicts.h"
+
+// The save script writes a key/length index followed by the copied payloads.
+static BlobEntry_t* BlobEntry(BlobTable_t* b, uint32_t key)
+{
+	uint32_t i;
+	for(i = 0; i < b->count; i++)
+		if(b->entries[i].key == key)
+			return &b->entries[i];
+	return NULL;
+}
+
+static int Opcode_Sys81_BlobCreate(Thread_t* t)
+{
+	uint32_t capacity = Thread_Pop(t), id;
+	void* out = ResolveScalar680(Thread_Pop(t), t, 4);
+	uint32_t status = Blob_Create(&id, capacity);
+	if(!status)
+		memcpy(out, &id, 4);
+	Thread_Push(t, status);
+	return 0;
+}
+
+static int Opcode_Sys81_BlobDelete(Thread_t* t)
+{
+	uint32_t id = Thread_Pop(t);
+	Thread_Push(t, Blob_Find(id) ? Dict_Delete(id) : 0x80000002u);
+	return 0;
+}
+
+static int Opcode_Sys81_BlobSet(Thread_t* t)
+{
+	uint32_t size = Thread_Pop(t);
+	uint32_t src = Thread_Pop(t);
+	uint32_t key = Thread_Pop(t);
+	BlobTable_t* b = Blob_Find(Thread_Pop(t));
+	BlobEntry_t* e = b ? BlobEntry(b, key) : NULL;
+	uint32_t option = Thread_Pop(t); // zero at both observed call sites
+	if(!b)
+		Thread_Push(t, 0x80000002u);
+	else if(option || !size || (!e && b->count == b->capacity))
+		Thread_Push(t, 0x80000001u);
+	else
+	{
+		const void* data = ResolveScalar680(src, t, size);
+		uint8_t* copy = BGI_Alloc(size);
+		memcpy(copy, data, size);
+		if(e)
+			BGI_Free(e->data);
+		else
+			e = &b->entries[b->count++];
+		*e = (BlobEntry_t){key, size, copy};
+		Thread_Push(t, 0);
+	}
+	return 0;
+}
+
+static int Opcode_Sys81_BlobRemove(Thread_t* t)
+{
+	uint32_t key = Thread_Pop(t);
+	BlobTable_t* b = Blob_Find(Thread_Pop(t));
+	BlobEntry_t* e = b ? BlobEntry(b, key) : NULL;
+	if(e)
+	{
+		BGI_Free(e->data);
+		b->count--;
+		memmove(e, e + 1, (b->entries + b->count - e) * sizeof(*e));
+	}
+	Thread_Push(t, !b ? 0x80000002u : !e ? 0x80000003u : 0);
+	return 0;
+}
+
+static int Opcode_Sys81_BlobGet(Thread_t* t)
+{
+	uint32_t key = Thread_Pop(t);
+	BlobTable_t* b = Blob_Find(Thread_Pop(t));
+	uint32_t len = Thread_Pop(t);
+	uint32_t dst = Thread_Pop(t);
+	BlobEntry_t* e = b ? BlobEntry(b, key) : NULL;
+	if(e)
+	{
+		void* out = ResolveScalar680(len, t, 4);
+		memcpy(ResolveScalar680(dst, t, e->size), e->data, e->size);
+		memcpy(out, &e->size, 4);
+	}
+	Thread_Push(t, !b ? 0x80000002u : !e ? 0x80000003u : 0);
+	return 0;
+}
+
+static int Opcode_Sys81_BlobList(Thread_t* t)
+{
+	BlobTable_t* b = Blob_Find(Thread_Pop(t));
+	uint32_t count = Thread_Pop(t);
+	uint32_t dst = Thread_Pop(t);
+	if(b)
+	{
+		void* out = ResolveScalar680(count, t, 4);
+		uint8_t* p = b->count ? ResolveScalar680(dst, t, b->count * 8) : NULL;
+		uint32_t i;
+		for(i = 0; i < b->count; i++)
+		{
+			memcpy(p + i * 8, &b->entries[i].key, 4);
+			memcpy(p + i * 8 + 4, &b->entries[i].size, 4);
+		}
+		memcpy(out, &b->count, 4);
+	}
+	Thread_Push(t, b ? 0 : 0x80000002u);
+	return 0;
+}
 
 // whether the auto-repeat of virtual key vk counts as presses; pushes the previous setting
 static int Opcode_Sys81_KeyRepeatNew(Thread_t* t) // 81 10: vk, on → old
@@ -849,6 +958,12 @@ void Vm_Optable81Init(void)
 		{0x1B, Opcode_Sys81_PadKey, GEN_1_547, GEN_LAST},
 		{0x6A, Opcode_Sys81_KeepErrors, GEN_1_547, GEN_LAST},
 		{0x6B, Opcode_Sys81_KeptError, GEN_1_547, GEN_LAST},
+		{0xD0, Opcode_Sys81_BlobCreate, GEN_1_636, GEN_LAST},
+		{0xD1, Opcode_Sys81_BlobDelete, GEN_1_636, GEN_LAST},
+		{0xD2, Opcode_Sys81_BlobSet, GEN_1_636, GEN_LAST},
+		{0xD3, Opcode_Sys81_BlobRemove, GEN_1_636, GEN_LAST},
+		{0xD4, Opcode_Sys81_BlobGet, GEN_1_636, GEN_LAST},
+		{0xD5, Opcode_Sys81_BlobList, GEN_1_636, GEN_LAST},
 		{0xE9, Opcode_Sys81_HashBuffer, GEN_1_529, GEN_LAST},
 		{0x65, Opcode_Sys81_LockWindowPos, GEN_1_69_472, GEN_LAST},
 	};

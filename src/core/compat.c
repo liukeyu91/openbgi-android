@@ -4,6 +4,7 @@
 #include "bgi/display.h"
 #include "bgi/version.h"
 #include "bgi/vm.h"
+#include "bgi/snd/wavemaster.h"
 
 const char* Compat_Configure(const char* gamesJson, const char* profile, const uint8_t* boot, uint32_t size)
 {
@@ -31,7 +32,7 @@ typedef struct ProbeValue
 {
 	unsigned modes;
 	uint32_t address;
-	int local, literal, modesKnown;
+	int local, literal, modesKnown, seLiteral;
 } ProbeValue;
 typedef struct Probe
 {
@@ -57,7 +58,7 @@ static void RecordEvidence(CompatResult_t* result, const AsmInsn_t* in, uint32_t
 	}
 }
 
-static int ProbeInstruction(Probe* p, const AsmInsn_t* in, uint32_t off, uint32_t size, CompatResult_t* result)
+static int ProbeInstruction(Probe* p, const AsmInsn_t* in, uint32_t off, uint32_t size, CompatResult_t* result, int offline)
 {
 	ProbeValue v = {0};
 	if(in->fam == 0x80 && in->op == 0x60)
@@ -67,7 +68,20 @@ static int ProbeInstruction(Probe* p, const AsmInsn_t* in, uint32_t off, uint32_
 		if(p->third.modesKnown)
 			RecordEvidence(result, in, off, 1, modes, modeCount, 1);
 		memset(p, 0, sizeof *p);
-		return modeCount < 32 && (modes >> modeCount) != 0;
+		return modeCount < 32 && (modes >> modeCount) != 0 ? 4 : 0;
+	}
+	if(offline && in->fam == 0xa0 && in->op == 9)
+	{
+		/* A009: slot, vol. The volume (top) is validated first; an
+		 * unknown volume makes the finding conditional, not proof. */
+		uint32_t slots = (uint32_t)Wm_SeSlotCount();
+		int known = p->second.seLiteral && p->second.address <= INT32_MAX &&
+			(!p->top.seLiteral || p->top.address <= 128);
+		int mismatch = known && p->second.address >= slots;
+		if(known)
+			RecordEvidence(result, in, off, 4, p->second.address, slots, 1);
+		memset(p, 0, sizeof *p);
+		return mismatch ? 5 : 0;
 	}
 	if(in->fam)
 		goto unknown;
@@ -78,6 +92,7 @@ static int ProbeInstruction(Probe* p, const AsmInsn_t* in, uint32_t off, uint32_
 		case 2:
 			v.address = (uint32_t)in->v[0];
 			v.literal = 1;
+			v.seLiteral = offline;
 			if(v.address < 16)
 			{
 				v.modes = 1u << v.address;
@@ -112,6 +127,19 @@ static int ProbeInstruction(Probe* p, const AsmInsn_t* in, uint32_t off, uint32_
 			p->top = p->third;
 			p->second = p->third = v;
 			return 0;
+		case 0x20:
+			/* Only the offline sound probe follows a non-negative, non-
+			 * overflowing constant sum. This is deliberately narrower
+			 * than the VM's uint32 wraparound arithmetic. */
+			if(!offline || !p->top.seLiteral || !p->second.seLiteral ||
+				p->second.address > INT32_MAX || p->top.address > INT32_MAX - p->second.address)
+				goto unknown;
+			v.address = p->top.address + p->second.address;
+			v.seLiteral = 1;
+			p->top = v;
+			p->second = p->third;
+			p->third = (ProbeValue){0};
+			return 0;
 		case 0x40:
 			v.modes = p->top.modes | p->second.modes;
 			v.modesKnown = p->top.modesKnown && p->second.modesKnown;
@@ -132,7 +160,7 @@ static int ProbeInstruction(Probe* p, const AsmInsn_t* in, uint32_t off, uint32_
 	return 0;
 }
 
-int Compat_CheckProgram(const uint8_t* file, uint32_t size, CompatResult_t* result)
+static int CheckProgram(const uint8_t* file, uint32_t size, CompatResult_t* result, int offline)
 {
 	static const struct { int family; VmHandler_t* table; } tables[] = {
 		{0,vm_optable_main},{0x7f,vm_optable_7F},{0x80,vm_optable_80},{0x81,vm_optable_81},
@@ -156,22 +184,28 @@ int Compat_CheckProgram(const uint8_t* file, uint32_t size, CompatResult_t* resu
 	{
 		AsmInsn_t in;
 		size_t i;
-		if(map.kind[off] != DIS_K_CODE) { ++off; continue; }
+		if(map.kind[off] != DIS_K_CODE)
+		{
+			if(offline) memset(&probe,0,sizeof probe);
+			++off;
+			continue;
+		}
 		if(!off || map.kind[off-1]==DIS_K_DATA || (map.label[off] & (DIS_L_CALL|DIS_L_JUMP|DIS_L_DEAD)))
 			memset(&probe,0,sizeof probe);
 		if(!Asm_Decode(map.area,map.size,off,gEngine->gen,&in)) { memset(&probe,0,sizeof probe); ++result->problems; ++off; continue; }
 		++result->instructions;
-		int badMode = ProbeInstruction(&probe,&in,off,map.size,result);
+		int conditionalIssue = ProbeInstruction(&probe,&in,off,map.size,result,offline);
 		for(i=0;i<BGI_COUNTOF(tables);++i)if(tables[i].family == in.fam)
 		{
 			VmHandler_t handler=tables[i].table[in.op];
-			int kind = (!handler || in.foreign) ? 2 : handler == Opcode_NotImplemented ? 1 : 0;
+			// The active VM table includes overrides and cross-build handlers.
+			int kind = !handler ? 2 : handler == Opcode_NotImplemented ? 1 : 0;
 #if defined(BGI_ANDROID) || defined(BGI_WASM)
 			/* A working VM failure branch does not make external Windows
 			 * programs available on Android or in a browser. */
 			if(!kind && in.fam == 0x81 && in.op == 0xe0) kind = 3;
 #endif
-			if(!kind && badMode)kind=4;
+			if(!kind)kind=conditionalIssue;
 			if(kind && !seen[i][in.op])
 			{
 				seen[i][in.op]=1; ++result->total;
@@ -189,4 +223,14 @@ int Compat_CheckProgram(const uint8_t* file, uint32_t size, CompatResult_t* resu
 	}
 	Dis_FreeMap(&map);
 	return 1;
+}
+
+int Compat_CheckProgram(const uint8_t* file, uint32_t size, CompatResult_t* result)
+{
+	return CheckProgram(file, size, result, 0);
+}
+
+int Compat_CheckProgramOffline(const uint8_t* file, uint32_t size, CompatResult_t* result)
+{
+	return CheckProgram(file, size, result, 1);
 }

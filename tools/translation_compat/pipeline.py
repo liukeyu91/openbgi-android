@@ -66,12 +66,15 @@ def read_profile(path):
     if not isinstance(sources, list) or not 1 <= len(sources) <= 128:
         raise FormatError('Profile requires 1..128 sources')
     for source in sources:
-        if not isinstance(source, dict) or set(source) - {'format', 'path', 'key', 'select', 'exclude', 'base_offset'}:
+        if not isinstance(source, dict) or set(source) - {'format', 'path', 'key', 'select', 'exclude', 'base_offset', 'sha256'}:
             raise FormatError('Unknown source fields')
         if not isinstance(source.get('format'), str) or source['format'] not in READERS:
             raise FormatError('Unknown source format')
         if not isinstance(source.get('path'), str):
             raise FormatError('Missing source path')
+        if 'sha256' in source and (not isinstance(source['sha256'], str)
+                                   or not re.fullmatch(r'[0-9a-fA-F]{64}', source['sha256'])):
+            raise FormatError('Invalid source sha256')
         if source['format'] == 'cpk-v2' and not isinstance(source.get('key'), str):
             raise FormatError('CPK source requires a key path')
         if 'key' in source and source['format'] != 'cpk-v2':
@@ -90,8 +93,22 @@ def read_profile(path):
     return profile
 
 
+def verify_source_hash(path, source, actual=None):
+    if 'sha256' not in source:
+        return
+    expected = source['sha256']
+    if not isinstance(expected, str) or not re.fullmatch(r'[0-9a-fA-F]{64}', expected):
+        raise FormatError('Invalid source sha256')
+    if actual is None:
+        with path.open('rb') as stream:
+            actual = hashlib.file_digest(stream, 'sha256').hexdigest()
+    if expected.lower() != actual:
+        raise FormatError(f'Profile source SHA-256 mismatch: {source["path"]}')
+
+
 def open_source(root, source, decoder=None):
     path = inside(root, source['path'])
+    verify_source_hash(path, source)
     reader = READERS[source['format']]
     kwargs = {}
     if source['format'] == 'cpk-v2':
@@ -178,6 +195,7 @@ def convert(root, profile, destination, decoder=None):
             path = inside(root, spec['path'])
             with path.open('rb') as stream:
                 digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+            verify_source_hash(path, spec, digest)
             sources.append({'path': spec['path'], 'sha256': digest, 'size': path.stat().st_size})
         manifest = {'schema': 1, 'profile': profile['id'], 'operation': 'converted-overlay',
                     'runtime_recommendations': profile.get('runtime', {}), 'sources': sources,

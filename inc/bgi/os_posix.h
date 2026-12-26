@@ -14,6 +14,10 @@
 
 #include "bgi/common.h"
 
+#ifdef BGI_ANDROID
+int OsAndroid_ApplyCapabilities(void);
+#endif
+
 // Shift-JIS Windows path -> UTF-8 POSIX path (drive letter = game directory, case-insensitive match of each component)
 void OsPosix_Path(const char* win, char* out, size_t n);
 void OsPosix_ReadPath(const char* win, char* out, size_t n);

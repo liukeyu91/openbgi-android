@@ -116,7 +116,7 @@ def structurally_complete(run):
     return bool(run.get("programs")) and all(
         p.get("analyzable") and p.get("instructions", 0) > 0 and not p.get("problems") and
         p.get("issueTotal") == len(p.get("issues", [])) and
-        all(i["kind"] in (1, 3, 4) for i in p.get("issues", []))
+        all(i["kind"] in (1, 3, 4, 5) for i in p.get("issues", []))
         for p in run["programs"])
 
 
@@ -128,6 +128,28 @@ def display_proposal(run, identities):
                 reasons.append({"sampleSha256": identities[i]["sha256"], "logicalName": identities[i]["logicalName"],
                                 "opcode": row["opcode"], "offset": row["offset"], "modeMask": row["value"],
                                 "confidence": "low-conditional", "authority": "static", "capability": "screenModes"})
+    return reasons
+
+
+def se_proposal(run, identities):
+    """A possible minimum slot count from bounded A009 operand evidence."""
+    reasons = []
+    for i, program in enumerate(run["programs"]):
+        if not program.get("analyzable"):
+            continue
+        for row in program.get("evidence", []):
+            if (row.get("kind") != 4 or row.get("opcode") != 0xa009 or
+                    row.get("aux") != 64 or row.get("confidence") != 1 or
+                    type(row.get("value")) is not int or not 64 <= row["value"] < 128):
+                continue
+            # An unavailable/undefined instruction needs more than a bigger table.
+            if any(issue.get("opcode") == 0xa009 and issue.get("kind") in (1, 2, 3)
+                   for issue in program.get("issues", [])):
+                continue
+            reasons.append({"sampleSha256": identities[i]["sha256"], "logicalName": identities[i]["logicalName"],
+                            "opcode": row["opcode"], "offset": row["offset"], "slot": row["value"],
+                            "minimumSlotCount": row["value"] + 1, "baseSlotCount": row["aux"],
+                            "confidence": "low-conditional", "authority": "static", "capability": "seSlots"})
     return reasons
 
 
@@ -226,6 +248,11 @@ def _run_verified(args, data, files, identities, manifest_hash, config_hash, ana
                 proposed = {"screenModes": 16}
                 if proposed != overrides:
                     variants.append((proposed, reasons))
+            reasons = se_proposal(baseline, identities)
+            if reasons and base["seSlots"] == 0:
+                proposed = {"seSlots": 128}
+                if proposed != overrides:
+                    variants.append((proposed, reasons))
         for changes, reasons in variants:
             options = []
             for key, value in sorted(changes.items()):
@@ -265,7 +292,7 @@ def _run_verified(args, data, files, identities, manifest_hash, config_hash, ana
             "coverage": data.get("coverage", {}), "inputs": identities, "replays": replays,
             "runtimeVerified": False, "selectionApplied": False,
             "limitations": ["Static replay does not prove startup, scenes, audio or save/load.",
-                            "Automatic proposals use display evidence only; SE/text/sprite require explicit overrides.",
+                            "Automatic proposals use independent display and A009 literal SE-slot evidence only; text/sprite require explicit overrides. SE reasons are conditional lower bounds, not original engine capacity or runtime proof.",
                             "All-failed samples remain in the report; combinations cannot change generation or pointer layout.",
                              "Analyzer dependencies and host environment are not copied or hashed; this is not a process sandbox.",
                              "Output uses temporary disk files checked after exit; disk growth before timeout is not quota-limited."]}

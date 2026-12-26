@@ -320,4 +320,14 @@
     <string name="compat_candidates">"依 %1$d 個腳本推測的候選版本（OpenBGI Android，待驗證）\n%2$s"</string>
     <string name="compat_preferred">"依腳本參數，建議優先嘗試 %1$s"</string>
     <string name="compat_mode_mismatch">"腳本可能使用此版本不支援的顯示模式"</string>
+    <string name="caps_title">"OpenBGI Android · 進階選項"</string>
+    <string name="caps_display">"顯示模式"</string>
+    <string name="caps_sound">"音效槽位"</string>
+    <string name="caps_metrics">"回傳富文字度量"</string>
+    <string name="caps_layout">"反轉排版查詢參數"</string>
+    <string name="caps_sprite">"查詢立繪點陣圖"</string>
+    <string name="caps_inherit">"依照設定檔"</string>
+    <string name="caps_standard">"標準模式表"</string>
+    <string name="caps_probe">"依腳本偵測（實驗）"</string>
+    <string name="caps_reset">"還原設定檔預設值"</string>
 </resources>

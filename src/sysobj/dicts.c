@@ -26,6 +26,7 @@ typedef struct Dict // one dictionary
 typedef struct DictNode // the id table
 {
 	uint32_t id;           // the id Dict_Create handed out
+	BlobTable_t* blobs;
 	Dict_t* dict;          // the dictionary, owned
 	struct DictNode* next; // the next older dictionary
 } DictNode_t;
@@ -128,19 +129,43 @@ static DictNode_t* DictTable_Find(uint32_t id)
 	return NULL;
 }
 
-// Create a dictionary with the next id (ids count from 0): 0 ok, 0x80000001 for an elemSize below 2.
+static DictNode_t* NewNode(void)
+{
+	DictNode_t* n;
+	n = (DictNode_t*)BGI_Calloc(sizeof(DictNode_t));
+	n->id = gDictSerial++;
+	n->next = gDictList;
+	gDictList = n;
+	return n;
+}
+
 uint32_t Dict_Create(uint32_t* outId, uint32_t elemSize)
 {
 	DictNode_t* n;
 	if(elemSize <= 1)
 		return 0x80000001u;
-	n = (DictNode_t*)BGI_Alloc(sizeof(DictNode_t));
-	n->id = gDictSerial++;
+	n = NewNode();
 	n->dict = Dict_New(elemSize);
-	n->next = gDictList;
-	gDictList = n;
 	*outId = n->id;
 	return 0;
+}
+
+uint32_t Blob_Create(uint32_t* outId, uint32_t capacity)
+{
+	DictNode_t* n;
+	if(!capacity || capacity > 4096)
+		return 0x80000001u;
+	n = NewNode();
+	n->blobs = BGI_Calloc(sizeof(BlobTable_t) + capacity * sizeof(BlobEntry_t));
+	n->blobs->capacity = capacity;
+	*outId = n->id;
+	return 0;
+}
+
+BlobTable_t* Blob_Find(uint32_t id)
+{
+	DictNode_t* n = DictTable_Find(id);
+	return n ? n->blobs : NULL;
 }
 
 // Delete a dictionary with its entries: 0 ok, 0x80000002 unknown dictionary.
@@ -155,6 +180,12 @@ uint32_t Dict_Delete(uint32_t id)
 			*link = n->next;
 			if(n->dict)
 				Dict_Free(n->dict);
+			if(n->blobs)
+			{
+				while(n->blobs->count)
+					BGI_Free(n->blobs->entries[--n->blobs->count].data);
+				BGI_Free(n->blobs);
+			}
 			BGI_Free(n);
 			return 0;
 		}
@@ -175,7 +206,7 @@ void Dict_DeleteAll(void)
 uint32_t Dict_Set(uint32_t id, const char* key, const void* data)
 {
 	DictNode_t* n = DictTable_Find(id);
-	if(!n)
+	if(!n || !n->dict)
 		return 0x80000002u;
 	Dict_SetKey(n->dict, key, data);
 	return 0;
@@ -185,7 +216,7 @@ uint32_t Dict_Set(uint32_t id, const char* key, const void* data)
 uint32_t Dict_Remove(uint32_t id, const char* key)
 {
 	DictNode_t* n = DictTable_Find(id);
-	if(!n)
+	if(!n || !n->dict)
 		return 0x80000002u;
 	return Dict_RemoveKey(n->dict, key) ? 0x80000003u : 0;
 }
@@ -197,7 +228,7 @@ uint32_t Dict_Get(void* dst, uint32_t id, const char* key, uint32_t idx)
 {
 	DictNode_t* n = DictTable_Find(id);
 	uint32_t r;
-	if(!n)
+	if(!n || !n->dict)
 		return 0x80000002u;
 	r = key ? Dict_GetKey(n->dict, dst, key) : Dict_GetAt(n->dict, dst, idx);
 	return r ? 0x80000003u : 0;
