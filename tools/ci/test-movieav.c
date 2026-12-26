@@ -2,6 +2,7 @@
  * Exercise the actual threaded decoder with encoded synthetic files. */
 #include "bgi/movieav.h"
 #include "bgi/file.h"
+#include "../../src/os/posix/disc_internal.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -14,9 +15,14 @@ static int64_t Now(void){struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t);ret
 
 /* This standalone test already supplies native paths. */
 void OsPosix_ReadPath(const char* path,char* out,size_t size){snprintf(out,size,"%s",path);}
-struct VolEntry;
-const struct VolEntry* OsPosix_DiscPath(const char* path,int localized){(void)path;(void)localized;return NULL;}
+const VolEntry_t* OsPosix_DiscPath(const char* path,int localized){(void)path;(void)localized;return NULL;}
 int Disc_Dup(void){return -1;}
+/* The native-file fixture never opens disc entries; the production file layer
+ * now also has these entry-handle branches. Keep the stub signatures checked
+ * against the real header, and fail if this test unexpectedly reaches them. */
+int Disc_Open(const VolEntry_t* entry,DiscHandle_t* handle){(void)entry;(void)handle;assert(0 && "unexpected disc open");return 0;}
+uint32_t Disc_Read(DiscHandle_t* handle,void* buf,uint32_t size){(void)handle;(void)buf;(void)size;assert(0 && "unexpected disc read");return 0;}
+void Disc_Close(DiscHandle_t* handle){(void)handle;assert(0 && "unexpected disc close");}
 
 static MovieAv_t* Open(const char* path,FileView_t* view,int audio,MovieAvInfo_t* info)
 {
@@ -54,7 +60,8 @@ static void Play(const char* path,FileView_t* view,int audio,int gain,int fallba
         {
             int x=mix[i*2];assert(x==mix[i*2+1]);
             if(x){nonzero++;energy+=(double)x*x;}
-            if(previous<0&&x>=0)crossings++;previous=x;
+            if(previous<0&&x>=0)crossings++;
+            previous=x;
         }
         if(MovieAv_Done(m,clock)){done=1;break;}
         Wait(10);
